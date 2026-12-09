@@ -1,17 +1,21 @@
 //! The calls of a host that drives a model without tools (ENG-7..ENG-10):
 //! the state's text, the answer schema, the check of an answer, and the
-//! host's view of the offered events. Each reads only.
+//! host's view of the offered events. Each call only reads.
 
-use crate::engine::answer::{self, Answer};
-use crate::engine::machine::{entry_prompts, location, owned};
-use crate::engine::offer::{BUILTINS, Offer, for_agent, machine_offers};
-use crate::engine::turn::Turn;
-use crate::engine::{Engine, Error, Location};
-use crate::host::Host;
-use crate::model::{Invoke, Machine};
-use crate::prelude::*;
-use crate::record::{Instance, Session, Status};
-use crate::render;
+use crate::{
+    engine::{
+        Engine, Error, Location,
+        answer::{self, Answer},
+        machine::{location, owned},
+        offer::{BUILTINS, Offer, for_agent, machine_offers},
+        turn::Turn,
+    },
+    host::Host,
+    model::{Invoke, Machine},
+    prelude::*,
+    record::{Instance, Session, Status},
+    render,
+};
 
 /// The current state as a host that drives the machine sees it: where the
 /// session is, and its offered events in two lists (ENG-10). The built-in
@@ -19,9 +23,9 @@ use crate::render;
 /// session.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HostView {
-    /// Where the session is; all `None` in idle.
+    /// Where the session is, with every field `None` in idle.
     pub location: Location,
-    /// The events that the model may fire, which the host fires through
+    /// The events that the model can fire, which the host fires through
     /// [`Engine::fire`] after [`Engine::check_answer`] accepts them.
     pub model: Vec<Offer>,
     /// The events that only the host fires, through
@@ -33,12 +37,12 @@ pub struct HostView {
     pub invoke: Vec<Invoke>,
 }
 
-/// The held instance of session `key`, when the session holds one that is
-/// still its own.
+/// A session, with the instance that it holds and that instance's machine,
+/// when the session still owns the instance.
 type Held<'c> = (Session, &'c Machine, Instance);
 
 /// The view of `inst` in its state: the offered events without the
-/// built-ins, the model's apart from the host's.
+/// built-ins, split into the model's and the host's.
 fn view_of(machine: &Machine, inst: &Instance) -> HostView {
     // sokf-implements: ENG-10_AC-3
     let mut view = HostView {
@@ -88,17 +92,17 @@ impl Engine {
     /// The current state of session `key`, with its offered events in two
     /// lists: the model's and the host's (ENG-10). A host asks its model
     /// when the first list isn't empty, and fires an event of the second
-    /// whenever it has a reason. It reads only.
+    /// whenever it has a reason. It only reads.
     // sokf-implements: ENG-10_AC-1
     pub fn host_view(&self, host: &mut Host<'_>, key: &str) -> Result<HostView, Error> {
         self.split(host, key)
     }
 
     /// The state's text for a model without tools (ENG-7): the state's
-    /// instructions, the events that the model may fire with their params,
+    /// instructions, the events that the model can fire with their params,
     /// and a request to answer with one event as JSON. With `schemas`, each
     /// JSON param shows its schema. In idle, or in a state that offers the
-    /// model nothing, the text holds only the instructions. It reads only.
+    /// model nothing, the text contains only the instructions. It only reads.
     pub fn state_text(
         &self,
         host: &mut Host<'_>,
@@ -111,22 +115,22 @@ impl Engine {
         let offers = view_of(machine, &inst).model;
         let mut turn = Turn::new(self.config(), host, session, "");
         if let Some(state) = machine.state(&inst.state) {
-            entry_prompts(&mut turn, machine, state);
+            turn.entry_prompts(machine, state);
         }
         Ok(render::state_text(&turn.prompts, &offers, schemas))
     }
 
     /// The JSON Schema of a valid answer in session `key`'s state (ENG-8),
     /// as compact JSON text: a `oneOf` with one branch for each event that
-    /// the model may fire, with its params and each JSON param's bundled
-    /// schema. It reads only.
+    /// the model can fire, with its params and each JSON param's bundled
+    /// schema. It only reads.
     pub fn answer_schema(&self, host: &mut Host<'_>, key: &str) -> Result<String, Error> {
         Ok(answer::schema(&self.split(host, key)?.model))
     }
 
     /// Check a model's text answer in session `key`'s state (ENG-9): the
     /// event and its params, ready for [`Engine::fire`], or one refusal
-    /// to send back to the model. It reads only, and fires nothing.
+    /// to send back to the model. It only reads, and fires nothing.
     pub fn check_answer(
         &self,
         host: &mut Host<'_>,

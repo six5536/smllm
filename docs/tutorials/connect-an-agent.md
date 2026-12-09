@@ -83,7 +83,7 @@ note: smllm is not in your Claude Code status line; ask Claude to add it (skill 
 Each line names a part and the file that holds it:
 
 - The instructions in `CLAUDE.md` tell the agent to follow the text in `<smllm>` blocks, and to fire an event when its work is done.
-- The hooks in `.claude/settings.json` run smllm when a session starts, when you send a prompt, and when the agent tries to stop.
+- The hooks in `.claude/settings.json` run smllm when a session starts, when you send a prompt, when the agent tries to stop, and when a sub-agent starts or tries to stop.
 - `.mcp.json` gives the agent the smllm tool, with which it fires events, and the permission lets the agent call the tool without asking you.
 - The skill `smllm-statusline` adds smllm to your status line when you ask Claude to, as [Show smllm in your status line][sokf:how-to-show-smllm-in-the-status-line] shows.
 
@@ -120,6 +120,7 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     stateMachine (required, one of: feature): The state machine to enter.
     ref (optional): The id param that the list of state machines names for the machine: an existing id or ref continues that instance, and a new ref starts one with it. Omit it to start a new instance.
     state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.
+    cwd (optional): The instance's working directory: absolute, or relative to the session's folder. Omit it to start a new instance in the session's folder, or to keep an existing one's directory.
 </events>
 </smllm>
 ```
@@ -136,6 +137,7 @@ $ smllm fire --session sm-nqvfvw enter --param stateMachine=feature
 session sm-nqvfvw · feature › PLAN · feature i-x96snr
 Arrived by: enter (new feature)
 Params: stateMachine = "feature"
+Directory: ~/project
 <instructions>
 Write a short plan for the feature, and ask the user to agree to it.
 </instructions>
@@ -154,6 +156,7 @@ The agent tries to stop, to wait for your answer. Before it stops, the stop hook
 ```text
 <smllm>
 session sm-nqvfvw · feature › PLAN · feature i-x96snr
+Directory: ~/project
 Fire one event: smllm({ session: "sm-nqvfvw", event, params })
 <events>
 - planned: Fire after the user agrees to the plan.
@@ -161,6 +164,8 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     note (optional): What you are waiting for.
 - pause: Put feature i-x96snr aside and return to idle.
 - unmatched: The request fits none of these; handle it from idle, then resume.
+- changeDirectory: Move the working directory of feature i-x96snr.
+    cwd (required): The new directory: absolute, or relative to the current one.
 </events>
 </smllm>
 ```
@@ -178,6 +183,7 @@ When Claude Code resumes the conversation, or compacts it, the session start hoo
 ```text
 <smllm>
 session sm-nqvfvw · feature › PLAN · feature i-x96snr
+Directory: ~/project
 <instructions>
 Write a short plan for the feature, and ask the user to agree to it.
 </instructions>
@@ -188,6 +194,8 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     note (optional): What you are waiting for.
 - pause: Put feature i-x96snr aside and return to idle.
 - unmatched: The request fits none of these; handle it from idle, then resume.
+- changeDirectory: Move the working directory of feature i-x96snr.
+    cwd (required): The new directory: absolute, or relative to the current one.
 </events>
 </smllm>
 ```
@@ -201,6 +209,7 @@ $ smllm fire --session sm-nqvfvw planned
 <smllm>
 session sm-nqvfvw · feature › BUILD · feature i-x96snr
 Arrived by: planned from PLAN
+Directory: ~/project
 <instructions>
 Build the feature as the plan says, with a test for it.
 </instructions>
@@ -209,6 +218,7 @@ $ smllm fire --session sm-nqvfvw built
 <smllm>
 session sm-nqvfvw · feature › DONE · feature i-x96snr
 Arrived by: built from BUILD
+Directory: ~/project
 <instructions>
 Tell the user what changed.
 </instructions>
@@ -223,6 +233,7 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     stateMachine (required, one of: feature): The state machine to enter.
     ref (optional): The id param that the list of state machines names for the machine: an existing id or ref continues that instance, and a new ref starts one with it. Omit it to start a new instance.
     state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.
+    cwd (optional): The instance's working directory: absolute, or relative to the session's folder. Omit it to start a new instance in the session's folder, or to keep an existing one's directory.
 </events>
 </smllm>
 ```

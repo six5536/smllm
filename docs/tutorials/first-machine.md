@@ -98,6 +98,7 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     stateMachine (required, one of: fix): The state machine to enter.
     bugId (optional): The id param that the list of state machines names for the machine: an existing id or ref continues that instance, and a new ref starts one with it. Omit it to start a new instance.
     state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.
+    cwd (optional): The instance's working directory: absolute, or relative to the session's folder. Omit it to start a new instance in the session's folder, or to keep an existing one's directory.
 </events>
 </smllm>
 ```
@@ -114,6 +115,7 @@ $ smllm fire --session sm-nqvfvw enter --param stateMachine=fix
 session sm-nqvfvw · fix › TRIAGE · bug i-5z4x7n
 Arrived by: enter (new bug)
 Params: stateMachine = "fix"
+Directory: ~/project
 <instructions>
 Write a test that reproduces the bug, then fire reproduced with the bug's id.
 </instructions>
@@ -132,6 +134,7 @@ When the agent tries to stop in `TRIAGE`, smllm refuses, and lists the events th
 ```text
 <smllm>
 session sm-nqvfvw · fix › TRIAGE · bug i-5z4x7n
+Directory: ~/project
 Fire one event: smllm({ session: "sm-nqvfvw", event, params })
 <events>
 - reproduced: Fire after a test reproduces the bug.
@@ -140,6 +143,8 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     note (optional): What you are waiting for.
 - pause: Put bug i-5z4x7n aside and return to idle.
 - unmatched: The request fits none of these; handle it from idle, then resume.
+- changeDirectory: Move the working directory of bug i-5z4x7n.
+    cwd (required): The new directory: absolute, or relative to the current one.
 </events>
 </smllm>
 ```
@@ -156,6 +161,7 @@ $ smllm fire --session sm-nqvfvw reproduced --param bugId=BUG-7
 session sm-nqvfvw · fix › FIX · bug BUG-7
 Arrived by: reproduced from TRIAGE
 Params: bugId = "BUG-7"
+Directory: ~/project
 <instructions>
 Change the code until the test passes, then fire fixed.
 </instructions>
@@ -164,6 +170,7 @@ $ smllm fire --session sm-nqvfvw fixed
 <smllm>
 session sm-nqvfvw · fix › DONE · bug BUG-7
 Arrived by: fixed from FIX
+Directory: ~/project
 <instructions>
 Summarise the cause of the bug and the fix.
 </instructions>
@@ -178,6 +185,7 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     stateMachine (required, one of: fix): The state machine to enter.
     bugId (optional): The id param that the list of state machines names for the machine: an existing id or ref continues that instance, and a new ref starts one with it. Omit it to start a new instance.
     state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.
+    cwd (optional): The instance's working directory: absolute, or relative to the session's folder. Omit it to start a new instance in the session's folder, or to keep an existing one's directory.
 </events>
 </smllm>
 ```

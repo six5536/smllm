@@ -1,14 +1,18 @@
-//! The validated, lowered state machine model the engine runs. `smllm-format`
-//! builds it from YAML; `smllm compile` serialises it for wasm hosts.
+//! The validated, lowered state machine model that the engine runs.
+//! `smllm-format` builds it from YAML, and `smllm compile` serialises it for
+//! wasm hosts.
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::model::{ActionDef, GuardDef};
-use crate::prelude::*;
-use crate::utils::SmallMap;
+use crate::{
+    model::{ActionDef, GuardDef},
+    prelude::*,
+    utils::SmallMap,
+};
 
-/// Everything the engine needs: the state machines plus idle's extra text.
+/// Everything that the engine needs: the state machines, and idle's extra
+/// text.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(
     feature = "serde",
@@ -16,7 +20,7 @@ use crate::utils::SmallMap;
     serde(rename_all = "camelCase")
 )]
 pub struct Config {
-    /// State machines, in config order.
+    /// The state machines, in config order.
     pub machines: Vec<Machine>,
     /// Prompt actions shown in the idle list (`[idle] on-enter`).
     #[cfg_attr(feature = "serde", serde(default))]
@@ -38,19 +42,20 @@ impl Config {
     serde(rename_all = "camelCase")
 )]
 pub struct Machine {
-    /// Unique id within the config.
+    /// The id, unique within the config.
     pub id: String,
-    /// Shown in the idle list.
+    /// The description shown in the idle list.
     pub description: Option<String>,
     /// Where a new instance starts.
     pub initial: String,
-    /// Instance vocabulary (FMT-4).
+    /// The words for an instance and its ref (FMT-4).
     pub instance: InstanceSpec,
-    /// Declared event types (FMT-4), including guidance overrides for built-ins.
+    /// The declared event types (FMT-4), including the guidance that
+    /// overrides a built-in event's.
     pub events: SmallMap<EventDef>,
     /// `meta.sharedActions` (AGT-6).
     pub shared: Vec<SharedAction>,
-    /// States, in file order.
+    /// The states, in file order.
     pub states: Vec<State>,
 }
 
@@ -65,7 +70,8 @@ impl Machine {
         self.states.iter().find(|s| s.fallback)
     }
 
-    /// States that may be entered directly from idle (`meta.entryPoint`).
+    /// The states that can be entered directly from idle
+    /// (`meta.entryPoint`).
     pub fn entry_points(&self) -> impl Iterator<Item = &State> {
         self.states.iter().filter(|s| s.entry_point)
     }
@@ -94,9 +100,9 @@ impl Machine {
     serde(rename_all = "camelCase")
 )]
 pub struct InstanceSpec {
-    /// The kind of instance, used in all generated text (`issue`).
+    /// The kind of instance, used in all generated text, such as `issue`.
     pub kind: String,
-    /// The ref's param name (`issueId`).
+    /// The name of the ref's param, such as `issueId`.
     pub ref_param: String,
     /// The ref param's prompt.
     pub ref_description: Option<String>,
@@ -123,9 +129,9 @@ impl Default for InstanceSpec {
     serde(rename_all = "camelCase")
 )]
 pub struct EventDef {
-    /// Default guidance.
+    /// The default guidance.
     pub description: Option<String>,
-    /// Params, in declaration order.
+    /// The params, in declaration order.
     pub params: Vec<ParamSpec>,
     /// `source: host`: only the host fires the event, through
     /// `Engine::fire_as_host`, and no agent sees it (AGT-2, AGT-3).
@@ -143,7 +149,7 @@ impl EventDef {
     }
 }
 
-/// One param (JSON Schema subset, FMT-4, FMT-10).
+/// One param, in a subset of JSON Schema (FMT-4, FMT-10).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(
     feature = "serde",
@@ -151,18 +157,18 @@ impl EventDef {
     serde(rename_all = "camelCase")
 )]
 pub struct ParamSpec {
-    /// Param name.
+    /// The param's name.
     pub name: String,
-    /// Prompt.
+    /// The prompt.
     pub description: Option<String>,
-    /// Listed in `required`.
+    /// Whether `required` lists the param.
     pub required: bool,
     /// `enum` values, empty when unconstrained.
     pub enum_values: Vec<String>,
     /// `pattern`.
     pub pattern: Option<String>,
-    /// `type`: a string, or a JSON value. Left out of the JSON when `string`,
-    /// so a machine without a JSON param compiles as before.
+    /// `type`: a string, or a JSON value. Left out of the JSON when it is
+    /// `string`, so that a machine without a JSON param compiles as before.
     #[cfg_attr(
         feature = "serde",
         serde(rename = "type", default, skip_serializing_if = "ParamKind::is_string")
@@ -189,7 +195,7 @@ pub enum ParamKind {
     /// A string, the default.
     #[default]
     String,
-    /// Any JSON value, which the engine hands over as compact JSON text.
+    /// Any JSON value, which the engine passes on as compact JSON text.
     Json,
 }
 
@@ -200,7 +206,7 @@ impl ParamKind {
     }
 }
 
-/// Before or after a state's own `entry`/`exit`.
+/// Before or after a state's own `entry` or `exit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(
     feature = "serde",
@@ -222,9 +228,9 @@ pub enum Position {
     serde(rename_all = "camelCase")
 )]
 pub struct SharedAction {
-    /// States it applies to.
+    /// The states that it applies to.
     pub states: Vec<String>,
-    /// Before or after.
+    /// Before or after the state's own actions.
     pub position: Position,
     /// Added to those states' `entry`.
     pub entry: Vec<ActionDef>,
@@ -240,9 +246,9 @@ pub struct SharedAction {
     serde(rename_all = "camelCase")
 )]
 pub struct State {
-    /// State name.
+    /// The state's name.
     pub name: String,
-    /// Description.
+    /// The description.
     pub description: Option<String>,
     /// `type: final`.
     pub is_final: bool,
@@ -269,7 +275,7 @@ pub struct State {
     pub invoke: Vec<Invoke>,
 }
 
-/// One piece of the host's work that a state names: XState's `invoke`, with
+/// One piece of the host's work that a state lists: XState's `invoke`, with
 /// only `src` and `input`. The engine runs nothing: the host's view of the
 /// state shows it, and the host fires the work's result as an event of
 /// `source: host`.
@@ -301,14 +307,15 @@ impl State {
     serde(rename_all = "camelCase")
 )]
 pub struct On {
-    /// Event name.
+    /// The event's name.
     pub event: String,
-    /// Candidates, first match wins (AGT-5).
+    /// The candidate transitions, of which the first match wins (AGT-5).
     pub transitions: Vec<Transition>,
 }
 
 impl On {
-    /// Per-state guidance: the first transition `description` (FMT-4).
+    /// The guidance in this state: the first transition `description`
+    /// (FMT-4).
     pub fn description(&self) -> Option<&str> {
         self.transitions
             .iter()
@@ -324,14 +331,14 @@ impl On {
     serde(rename_all = "camelCase")
 )]
 pub struct Transition {
-    /// Target state; `None` = targetless (internal).
+    /// The target state, or `None` for a targetless (internal) transition.
     pub target: Option<String>,
-    /// Guard.
+    /// The guard.
     pub guard: Option<GuardDef>,
-    /// Transition actions.
+    /// The transition's actions.
     pub actions: Vec<ActionDef>,
-    /// XState `reenter`.
+    /// XState's `reenter`.
     pub reenter: bool,
-    /// Per-state guidance.
+    /// The guidance in the state of the transition.
     pub description: Option<String>,
 }

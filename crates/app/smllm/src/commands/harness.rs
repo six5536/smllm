@@ -1,25 +1,31 @@
-//! `harness install|status` for every built-in harness (HARN-1, HARN-2,
-//! HARN-2, HARN-1).
+//! `harness install|status` for every built-in harness (HARN-1, HARN-2).
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::Arc;
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+    sync::Arc,
+};
 
-use agent_harness_adapter_core::integration::{Hook, McpServer};
 use agent_harness_adapter_core::{
-    DeclinedStore, ExternalPart, Harness, InstallOptions, Integration, Part, Scope, State,
-    TomlDeclined, Tool, harness, install, status,
+    DeclinedStore, ExternalPart, Harness, InstallOptions, InstallResult, Integration, Part, Scope,
+    State, TomlDeclined, Tool, harness,
+    hook::Event,
+    install,
+    integration::{Hook, McpServer},
+    status,
 };
 use serde_json::json;
 
-use crate::cli::HarnessArgs;
-use crate::commands::{hook, statusline};
-use crate::error::Result;
-use crate::output::{self, EXIT_OK};
-use crate::paths::{self, CONFIG_FILE, PROJECT_DIR};
+use crate::{
+    cli::HarnessArgs,
+    commands::{hook, statusline},
+    error::{Error, Result},
+    output::{self, EXIT_OK},
+    paths::{self, CONFIG_FILE, PROJECT_DIR},
+};
 
-/// The tiny orientation block for the instructions file each harness reads
-/// (D29); the full rules are in the MCP tool description.
+/// The short orientation block for the instructions file read by each
+/// harness (D29). The MCP tool description contains the full rules.
 // sokf-implements: HARN-2_AC-2
 pub const INSTRUCTIONS_BLOCK: &str = "\
 ## smllm
@@ -27,16 +33,22 @@ pub const INSTRUCTIONS_BLOCK: &str = "\
 smllm state machines guide the work in this project. Everything smllm says is fenced in \
 `<smllm>…</smllm>`. Follow its `<instructions>`. When the work is done, fire one of its \
 `<events>` with the `smllm` MCP tool, and pass the session key from the `<smllm>` header. \
-Before you stop to ask the user something, fire `yield`. Only the main agent calls smllm.
+Before you stop to ask the user something, fire `yield`. Use only the session key that smllm gave you; \
+a sub-agent uses the key from its own start block.
 ";
 
-/// `--all`'s stand-in among the harness names.
+/// The harness name that means every built-in harness.
 pub const ALL: &str = "all";
 
-/// Claude Code's own parts, beside the integration's items: the status line
-/// skill, and at user scope the MCP server (part `mcp`, which Claude Code
-/// does not render there). With the items' `permissions`, these keep
-/// smllm 0.2's part names, so declined parts stored then still apply.
+/// The part name of `--force` that means every part that isn't declined.
+const ALL_PARTS: &str = "all";
+
+/// The parts for Claude Code only, added to the integration's items: the
+/// status line skill, and at user scope the MCP server (part `mcp`), which
+/// the Claude Code harness doesn't render from the items at that scope.
+/// These parts and the items' `permissions` keep the part names
+/// of smllm 0.2, so that the parts declined under smllm 0.2 are still
+/// declined.
 // sokf-implements: HARN-1_AC-5
 const STATUSLINE: &str = "statusline";
 const MCP_USER: &str = "mcp";
@@ -59,8 +71,9 @@ fn claude() -> Command {
     Command::new("claude")
 }
 
-/// User-scope MCP registration through `claude mcp`, never by editing
-/// `~/.claude.json` (HARN-1); that file is only read to observe it.
+/// The registration of the MCP server at user scope, through `claude mcp`,
+/// never by an edit of `~/.claude.json` (HARN-1). smllm only reads that
+/// file, to observe the registration.
 // sokf-implements: HARN-1_AC-4
 #[derive(Debug)]
 struct ClaudeMcpUser {
@@ -123,8 +136,10 @@ pub struct Smllm {
 }
 
 impl Smllm {
-    /// The tool for a project: the dir holding the `.smllm/` of `--config` /
-    /// SMLLM_CONFIG, else of the nearest project config, else `cwd`.
+    /// The tool for a project. The project is the folder of the config given
+    /// by `--config` or `SMLLM_CONFIG`, else of the nearest project
+    /// config, or the parent of that folder when the folder is `.smllm/`.
+    /// Without a config, the project is `cwd`.
     pub fn new(cwd: &Path, explicit: Option<&Path>) -> Result<Self> {
         let config = paths::explicit(explicit)
             .map(|p| cwd.join(p))
@@ -170,16 +185,30 @@ impl Tool for Smllm {
     }
 
     // sokf-implements: HARN-2_AC-1
+    // sokf-implements: HARN-2_AC-3
     // sokf-implements: HARN-1_AC-2
     fn integration(&self, scope: Scope) -> Integration {
         let mut i = Integration::new()
             .instructions(INSTRUCTIONS_BLOCK)
             .mcp_server(server())
-            .allow_mcp_tool("smllm", "smllm");
+            .allow_mcp_tool("smllm", "smllm")
+            // Only the user can trust a folder, so the agent can't run `smllm trust`.
+            // sokf-implements: HARN-1_AC-16
+            .deny_command("smllm trust");
         for e in hook::EVENTS {
-            i = i.hook(Hook::new(e, hook::COMMAND));
+            let h = Hook::new(e, hook::COMMAND);
+            // The hook before a tool runs only before a sub-agent's
+            // hand-back, and the adapter installs it only for a harness with
+            // that tool.
+            // sokf-implements: HARN-1_AC-15
+            i = i.hook(if e == Event::PreTool {
+                h.tool(hook::HANDBACK)
+            } else {
+                h
+            });
         }
-        // Claude Code only: the adapter has no neutral item for these.
+        // These parts are for Claude Code only, because the adapter has no
+        // neutral item for them.
         if scope != Scope::Local {
             // sokf-implements: HARN-1_AC-7
             // sokf-implements: HARN-1_AC-6
@@ -221,15 +250,20 @@ impl Tool for Smllm {
         })
     }
 
+    // The adapter only reads the declines, so no install writes one.
+    // sokf-implements: HARN-1_AC-12
     fn declined_store(
         &self,
         scope: Scope,
     ) -> agent_harness_adapter_core::Result<Box<dyn DeclinedStore + '_>> {
         Ok(Box::new(match scope {
-            Scope::User => TomlDeclined::new(
-                self.user_config.join(CONFIG_FILE),
-                "~/.config/smllm/config.toml",
-            ),
+            // Show the user config's real path, because its folder differs
+            // by platform and with `XDG_CONFIG_HOME`.
+            Scope::User => {
+                let path = self.user_config.join(CONFIG_FILE);
+                let shown = smllm_format::path_text(&path);
+                TomlDeclined::new(path, shown)
+            }
             _ => TomlDeclined::new(
                 self.project.join(PROJECT_DIR).join(CONFIG_FILE),
                 ".smllm/config.toml",
@@ -238,8 +272,8 @@ impl Tool for Smllm {
     }
 }
 
-/// The harness ids `names` stands for: `all` is every built-in harness with
-/// files at `scope`.
+/// The ids of the harnesses listed in `names`, where `all` means every
+/// built-in harness with files at `scope`.
 // sokf-implements: HARN-1_AC-3
 pub fn harness_ids(names: &[String], scope: Scope) -> Vec<String> {
     if names.iter().any(|n| n == ALL) {
@@ -252,37 +286,67 @@ pub fn harness_ids(names: &[String], scope: Scope) -> Vec<String> {
     names.to_vec()
 }
 
-/// `smllm harness install|status`.
+/// `smllm harness install`, with the parts of `--force` in `force`, or
+/// `smllm harness status` if `force` is `None`.
 // sokf-implements: HARN-1_AC-2
 // sokf-implements: HARN-1_AC-1
-pub fn run(args: &HarnessArgs, installing: bool, explicit: Option<&Path>) -> Result<u8> {
+pub fn run(args: &HarnessArgs, force: Option<&[String]>, explicit: Option<&Path>) -> Result<u8> {
     let cwd = paths::cwd()?;
     let tool = Smllm::new(&cwd, explicit)?;
     let scope: Scope = args.scope.parse()?;
     let ids = harness_ids(&args.names, scope);
-    let result = if installing {
-        let mut opts = InstallOptions::new(&ids, scope).force(args.force);
-        if !args.without.is_empty() {
-            opts = opts.without(args.without.iter().cloned());
-        }
-        install(&tool, &opts)?
-    } else {
-        status(&tool, &ids, scope)?
+    // Given `all` with other parts, the adapter forces every part that isn't
+    // declined and checks none of the others, so it wouldn't refuse a
+    // declined or unknown part.
+    // sokf-implements: HARN-1_AC-14
+    if let Some(parts) = force
+        && parts.iter().any(|p| p == ALL_PARTS)
+        && parts.iter().any(|p| p != ALL_PARTS)
+    {
+        return Err(Error::msg(
+            "--force all forces every part that isn't declined, so give it without other parts",
+        ));
+    }
+    let result = match force {
+        // The adapter interprets `all`, and refuses a forced part that no
+        // named harness has or that the config declines (HARN-1).
+        // sokf-implements: HARN-1_AC-9
+        // sokf-implements: HARN-1_AC-10
+        // sokf-implements: HARN-1_AC-11
+        Some(parts) => install(
+            &tool,
+            &InstallOptions::new(&ids, scope).force_parts(parts.iter().cloned()),
+        )?,
+        None => status(&tool, &ids, scope)?,
     };
+    // The JSON and the text report both contain the adapter's warnings.
+    // sokf-implements: HARN-1_AC-13
     if args.json {
         output::json(&result)?;
     } else {
         output::text(&result.to_text())?;
-        let edited = result
-            .harnesses
+        let scope_arg = if scope == Scope::Project {
+            String::new()
+        } else {
+            format!(" --scope {}", args.scope)
+        };
+        // The note gives one command for each harness, because a part
+        // declined by another named harness can't be forced in the same
+        // install.
+        let commands: Vec<String> = edited_parts(&result)
             .iter()
-            .flat_map(|h| &h.parts)
-            .any(|p| p.state == State::Edited && p.action.is_none());
-        if edited && !args.force {
+            .map(|(h, parts)| {
+                format!(
+                    "`smllm harness install {h}{scope_arg} --force {}`",
+                    parts.join(",")
+                )
+            })
+            .collect();
+        if !commands.is_empty() {
             eprintln!(
                 "note: parts marked edited were changed by hand, so smllm left them alone; \
-                 to overwrite them, run `smllm harness install {} --force`",
-                args.names.join(" ")
+                 to overwrite them, run {}",
+                commands.join(" and ")
             );
         }
         let skill = result
@@ -295,6 +359,24 @@ pub fn run(args: &HarnessArgs, installing: bool, explicit: Option<&Path>) -> Res
         }
     }
     Ok(EXIT_OK)
+}
+
+/// The harnesses of `result` with parts edited by hand and left alone by the
+/// install, each with the names of those parts, in the order of the report.
+fn edited_parts(result: &InstallResult) -> Vec<(&str, Vec<&str>)> {
+    let mut out = Vec::new();
+    for h in &result.harnesses {
+        let parts: Vec<&str> = h
+            .parts
+            .iter()
+            .filter(|p| p.state == State::Edited && p.action.is_none())
+            .map(|p| p.part.as_str())
+            .collect();
+        if !parts.is_empty() {
+            out.push((h.harness.as_str(), parts));
+        }
+    }
+    out
 }
 
 #[cfg(test)]

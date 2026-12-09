@@ -10,7 +10,7 @@ order: "10"
 
 When you want to see where an agent's work is without asking it, show smllm in Claude Code's status line. The row shows the state machine, the state, and the instance of the session, such as `smllm dev › WORK (visit 3) · issue GH-123`.
 
-To let Claude make the change, ask it to "add smllm to my status line". The `smllm-statusline` skill makes the change and shows it to you first. `smllm harness install claude` installs the skill, and so does `smllm harness install all`, unless you add `--without statusline`. The Claude Code plugin also ships the skill. To make the change by hand, follow these steps.
+To let Claude make the change, ask it to "add smllm to my status line". The `smllm-statusline` skill makes the change and shows it to you first. `smllm harness install claude` installs the skill, and so does `smllm harness install all`, unless your config declines the part `statusline`, as [Harnesses][sokf:reference-harnesses#decline-a-part] describes. The Claude Code plugin also ships the skill. To make the change by hand, follow these steps.
 
 ## Steps
 
@@ -58,4 +58,5 @@ To let Claude make the change, ask it to "add smllm to my status line". The `sml
 <!-- sokf:links -->
 
 [sokf:how-to-build-a-status-line-row]: /docs/how-to/build-a-status-line-row.md
+[sokf:reference-harnesses#decline-a-part]: /docs/reference/harnesses.md#decline-a-part
 [sokf:reference-statusline]: /docs/reference/statusline.md

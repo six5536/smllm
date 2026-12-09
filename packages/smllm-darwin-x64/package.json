@@ -1,25 +1,24 @@
 {
   "name": "@six5536/smllm-darwin-x64",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Prebuilt smllm binary for darwin-x64.",
+  "keywords": [
+    "cli",
+    "command-line"
+  ],
   "homepage": "https://github.com/six5536/smllm#readme",
+  "bugs": {
+    "url": "https://github.com/six5536/smllm/issues"
+  },
+  "license": "Elastic-2.0",
+  "author": "six5536 <10079653+six5536@users.noreply.github.com>",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/six5536/smllm.git",
     "directory": "packages/smllm-darwin-x64"
   },
-  "bugs": {
-    "url": "https://github.com/six5536/smllm/issues"
-  },
-  "author": "six5536 <10079653+six5536@users.noreply.github.com>",
-  "publishConfig": {
-    "registry": "https://registry.npmjs.org",
-    "access": "public",
-    "provenance": true
-  },
-  "keywords": [
-    "cli",
-    "command-line"
+  "files": [
+    "bin/"
   ],
   "os": [
     "darwin"
@@ -27,8 +26,9 @@
   "cpu": [
     "x64"
   ],
-  "files": [
-    "bin/"
-  ],
-  "license": "MIT"
+  "publishConfig": {
+    "access": "public",
+    "provenance": true,
+    "registry": "https://registry.npmjs.org"
+  }
 }

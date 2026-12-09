@@ -6,11 +6,13 @@
 //!
 //! The layout follows the usual four steps of a layered drawing: rank the
 //! states by their distance from the initial state, split every edge into
-//! steps of one row, order each row to cut crossings, and place each row
+//! steps of one row, order each row to reduce crossings, and place each row
 //! from the positions of its neighbours.
 
-use crate::picture::side::{self, Side};
-use crate::picture::{font, route};
+use crate::picture::{
+    font, route,
+    side::{self, Side},
+};
 
 /// The font size of a state's name.
 pub(crate) const NAME_SIZE: f64 = 14.0;
@@ -27,7 +29,7 @@ pub(crate) const LABEL_GAP: f64 = 5.0;
 pub(crate) const MARGIN: f64 = 16.0;
 /// The diameter of the start dot.
 pub(crate) const START: f64 = 14.0;
-/// How far a loop reaches to the right of its box.
+/// How far a loop extends to the right of its box.
 pub(crate) const LOOP_OUT: f64 = 28.0;
 const GAP: f64 = 22.0;
 const PAD: f64 = 12.0;
@@ -128,8 +130,9 @@ pub(crate) fn label_size(lines: &[String]) -> (f64, f64) {
     (w + LABEL_GAP + 5.0, LINE * lines.len() as f64)
 }
 
-/// Each state's rank: its distance from the initial state, and 0 for a state
-/// that the initial state doesn't reach, with its own distances below it.
+/// Each state's rank: its distance from the initial state. A state that the
+/// initial state doesn't reach has rank 0, and the states that only it
+/// reaches have their distances from it.
 fn ranks(spec: &Spec) -> Vec<usize> {
     let n = spec.states.len();
     let mut rank = vec![usize::MAX; n];
@@ -155,8 +158,8 @@ fn ranks(spec: &Spec) -> Vec<usize> {
     rank
 }
 
-/// The row of a state of `rank`: row 0 holds the start dot, and every odd
-/// row holds labels.
+/// The row of a state of `rank`. Row 0 contains the start dot, and every
+/// odd row contains labels.
 fn row_of(rank: usize) -> usize {
     2 * rank + 2
 }
@@ -165,7 +168,7 @@ fn row_of(rank: usize) -> usize {
 // sokf-implements: CLI-8_AC-15
 pub(crate) fn layout(spec: &Spec) -> Layout {
     let rank = ranks(spec);
-    // The pairs of states of one row that sit side by side, and the lines of
+    // The pairs of states of one row that are side by side, and the lines of
     // each pair's edges in the gap between them.
     let pairs = side::pairs(spec, &rank);
     let stacks: Vec<side::Stack> = pairs
@@ -369,7 +372,7 @@ fn order(rows: &mut [Vec<usize>], nodes: &[Node], segs: &[(usize, usize)], block
     let arrange = |row: &[usize], key: &dyn Fn(usize) -> f64| {
         side::arrange(row, key, keyed, blocks.blocks, blocks.block_of)
     };
-    // Each block together from the start, in the order of its chain.
+    // Put each block together from the start, in the order of its chain.
     for r in rows.iter_mut() {
         let first = r.clone();
         let key = |v: usize| first.iter().position(|&u| u == v).unwrap_or(0) as f64;
@@ -384,8 +387,8 @@ fn order(rows: &mut [Vec<usize>], nodes: &[Node], segs: &[(usize, usize)], block
         }
         pos
     };
-    // Segments only join adjacent rows, so the row pair of a crossing is that
-    // of its two segments: count each row pair apart.
+    // Segments only join adjacent rows, so two segments cross only within
+    // one pair of rows. Count the crossings of each pair of rows separately.
     let n_rows = rows.len();
     let count = |pos: &[usize]| {
         let mut total = 0;
@@ -501,7 +504,7 @@ fn place(rows: &[Vec<usize>], nodes: &mut [Node], segs: &[(usize, usize)]) {
             }
         }
     }
-    // Each gap in the middle of the space between its two states.
+    // Put each gap in the middle of the space between its two states.
     for r in rows {
         for i in 1..r.len().saturating_sub(1) {
             if nodes[r[i]].kind == Kind::Gap {
@@ -583,7 +586,7 @@ mod tests {
             assert!(b[i].y >= 0.0 && b[i].y + b[i].h <= l.height);
         }
         assert_eq!(l.routes.len(), 8);
-        // A loop stays at the right of its box.
+        // A loop's label is to the right of its box.
         assert!(l.routes[5].label.0 > b[3].x + b[3].w);
         assert!(l.start.1 < b[0].y);
         assert!(l.routes.iter().all(|r| r.d.starts_with('M')));
@@ -632,7 +635,7 @@ mod tests {
             for bx in [bf, bt] {
                 assert!(a.1 > bx.y + 6.0 && a.1 < bx.y + bx.h - 6.0, "{k}");
             }
-            // The label sits above its line, inside the gap.
+            // The label is above its line, inside the gap.
             assert!(r.label.1 + LINE <= a.1, "{k}: {r:?}");
             assert!(r.label.0 > left.x + left.w && r.label.0 < right.x, "{k}");
             // The line passes no other box.
@@ -643,7 +646,7 @@ mod tests {
                 }
             }
         }
-        // B and C, with their two edges, sit side by side.
+        // The two edges between B and C are at least one line apart.
         let (y3, y4) = (points(&l.routes[3].d)[0].1, points(&l.routes[4].d)[0].1);
         assert!((y3 - y4).abs() >= LINE, "{y3} {y4}");
     }
@@ -673,7 +676,8 @@ mod tests {
         assert_eq!(layout(&s), layout(&s));
     }
 
-    /// The y of each sideways run of an SVG path of `M`, `L`, and `Q` commands.
+    /// The y coordinate of each sideways run of an SVG path of `M`, `L`, and
+    /// `Q` commands.
     fn sideways(d: &str) -> Vec<f64> {
         let mut out = Vec::new();
         let mut at = (0.0, 0.0);

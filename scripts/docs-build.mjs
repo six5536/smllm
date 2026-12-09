@@ -1,20 +1,28 @@
 #!/usr/bin/env node
-// Build the mdBook source of the documentation site from the pages of docs/.
+// Builds the mdBook source of the documentation site from the pages of docs/.
 //
 // Usage: node scripts/docs-build.mjs [--tag TAG] [--out DIR]
 //
 // The script copies each page of docs/ into DIR/src (target/docs/src by
 // default), without its frontmatter, and leaves out the schemas and the
-// indexes that sokf writes. It turns each link into a link between pages of
+// indexes written by sokf. It turns each link into a link between pages of
 // the site, or into a link to the file on GitHub at TAG (main by default), and
 // fails when a link leads to a file that doesn't exist. It writes SUMMARY.md:
 // the front page, then the tutorials, the how-to guides, the reference, and
 // the explanations, each in the order that its pages set. The error pages
 // follow the rules page, in the order of its table, and each code of the table
-// links its page. `mdbook build` then
-// reads book.toml and writes the site into target/docs/html.
+// links to its error page. `mdbook build` then reads book.toml and writes the
+// site into target/docs/html.
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, posix, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,10 +35,10 @@ const option = (name, fallback) => {
 const tag = option("--tag", "main");
 const out = join(root, option("--out", "target/docs"));
 
-/** The public repository, whose files at `tag` a link to a file outside the site leads to. */
+/** The public repository. A link to a file outside the site leads to the file in this repository at `tag`. */
 const github = "https://github.com/six5536/smllm";
 
-/** The sections of the site, in order, and the page types that each holds. */
+/** The sections of the site, in order, and the page types that each contains. */
 const sections = [
   { title: "Tutorials", types: ["Tutorial"] },
   { title: "How-to guides", types: ["HowTo"] },
@@ -105,7 +113,7 @@ function rewriteLine(page, text, line) {
 }
 
 /** The body of a page with each link outside a code block resolved. `offset`
- * is the number of lines before the body, so that a problem names the line of
+ * is the number of lines before the body, so that a problem gives the line of
  * the page. */
 function rewrite(page, body, offset) {
   let fence = null;
@@ -137,7 +145,10 @@ let rules = null;
 const errors = new Map();
 for (const page of included) {
   const { meta, body, offset } = split(readFileSync(join(root, page), "utf8"));
-  const file = { dest: join(out, "src", ...page.slice("docs/".length).split("/")), text: rewrite(page, body, offset) };
+  const file = {
+    dest: join(out, "src", ...page.slice("docs/".length).split("/")),
+    text: rewrite(page, body, offset),
+  };
   files.push(file);
   const link = page.slice("docs/".length);
   if (meta.type === "FrontPage") {
@@ -170,7 +181,8 @@ if (rules) {
   });
 }
 for (const [code, { page }] of errors) {
-  if (!codes.includes(code)) problems.push(`${page}: the code \`${code}\` isn't in the table of the rules page`);
+  if (!codes.includes(code))
+    problems.push(`${page}: the code \`${code}\` isn't in the table of the rules page`);
 }
 
 // sokf-implements: DOC-2_AC-3
@@ -188,7 +200,9 @@ for (const { dest, text } of files) {
 // sokf-implements: DOC-2_AC-1
 const summary = ["# Summary", "", `[${front.title}](${front.link})`, ""];
 for (const { title } of sections) {
-  const list = chapters.get(title).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+  const list = chapters
+    .get(title)
+    .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
   if (list.length === 0) continue;
   const lines = [];
   for (const p of list) {
@@ -203,4 +217,6 @@ for (const { title } of sections) {
   summary.push(`# ${title}`, "", ...lines, "");
 }
 writeFileSync(join(out, "src", "SUMMARY.md"), summary.join("\n"));
-console.log(`wrote ${included.size} pages to ${relative(root, join(out, "src")).split(sep).join("/")}`);
+console.log(
+  `wrote ${included.size} pages to ${relative(root, join(out, "src")).split(sep).join("/")}`,
+);

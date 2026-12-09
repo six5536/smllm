@@ -1,0 +1,76 @@
+name: Docs
+
+# Builds the documentation site from one tag and publishes it to GitHub Pages.
+# The publish workflow calls this workflow with the tag of each release that
+# isn't a prerelease, so that the site matches what `npm install` gives a
+# reader. A developer can also run this workflow by hand to publish a tag again.
+# The repository's Pages setting must give GitHub Actions as its source, and
+# the deployment rules of the environment `github-pages` must allow the tags
+# `v*`, because GitHub allows only the default branch by default. A tag from
+# before v0.9.0 has no task docs:build, so this workflow can't build it.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The tag to build the site from.
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The tag to build the site from, such as v0.9.0.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Only one deployment runs at a time. A later one waits until the running one
+# finishes.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      # Installs only the tools of the site: Node.js runs the site's build
+      # script, and mdBook builds the site.
+      - uses: ./.github/actions/setup-tools
+        with:
+          tools: node rust cargo-binstall cargo:mdbook
+
+      # Builds the site, and fails on a link of a page that leads to no file.
+      # The site's links to other files of the repository go to GitHub at the
+      # same tag.
+      - run: mise run docs:build
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+          DOCS_TAG: ${{ inputs.ref }}
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: target/docs/html
+
+  deploy:
+    name: deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

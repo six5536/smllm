@@ -94,8 +94,10 @@ export interface AuditEntry {
 
 /**
  * What the engine needs from its host. Every method is optional:
- * - `supports`, `check`, `run`: host guard/action kinds (`command`); none by default.
- *   A command's `params.cwd` is relative to the compiled config file (`nodeHost`'s `configDir`).
+ * - `supports`, `check`, `run`: the kinds of guard and action run by the host (`command`), none by
+ *   default. `cwd` is the instance's working directory. In a command's `params.cwd`, a leading
+ *   `${configDir}` represents the folder of the file read by `smllm compile` (`nodeHost`'s
+ *   `configDir`), and any other relative path is relative to `cwd`.
  * - `read`: prompt files (`smllm compile` inlines them, so rarely needed).
  * - `isMatch`: `new RegExp(pattern).test(value)` by default.
  * - `checkJson`: the errors of a `json` param's value against its schema, one message each, such as

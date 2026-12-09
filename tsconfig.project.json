@@ -1,0 +1,12 @@
+{
+  "exclude": [
+    "node_modules",
+    "target",
+    "docs",
+    "examples",
+    "schema",
+    "packages/smllm-wasm/src",
+    "packages/smllm-wasm/dist",
+    "packages/smllm-wasm/wasm"
+  ]
+}

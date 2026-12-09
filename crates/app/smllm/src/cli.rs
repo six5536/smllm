@@ -44,6 +44,14 @@ pub enum Command {
     /// List instances, or show one with its history.
     #[command(subcommand)]
     Instance(InstanceCommand),
+    /// Trust a folder in which the commands of the state machines can run, with every folder
+    /// below it.
+    ///
+    /// smllm runs an instance's commands only in a trusted folder or in a folder below one. The
+    /// trusted folders are the folders trusted with this command, the project folder of each of
+    /// the session's configs, the folder of each machine file loaded from those configs, and the
+    /// session's working folder. `smllm harness install` denies this command to agents.
+    Trust(TrustArgs),
     /// Install or check a harness integration (Claude Code, Codex, Cursor, and others).
     #[command(subcommand)]
     Harness(HarnessCommand),
@@ -172,6 +180,23 @@ pub enum InstanceCommand {
     Show(KeyArgs),
 }
 
+/// `trust [DIR] [--untrust] [--show] [--json]`.
+#[derive(Debug, Args)]
+pub struct TrustArgs {
+    /// The folder (default: the working folder).
+    #[arg(value_name = "DIR")]
+    pub dir: Option<PathBuf>,
+    /// Remove the trust of DIR instead.
+    #[arg(long, conflicts_with = "show")]
+    pub untrust: bool,
+    /// List the folders trusted with this command.
+    #[arg(long, conflicts_with = "dir")]
+    pub show: bool,
+    /// Print JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
 /// Just `--json`.
 #[derive(Debug, Args)]
 pub struct JsonArgs {
@@ -195,15 +220,15 @@ pub struct KeyArgs {
 #[derive(Debug, Subcommand)]
 pub enum HarnessCommand {
     /// Install or update a harness integration.
-    Install(HarnessArgs),
+    Install(InstallArgs),
     /// Show the state of each part of a harness integration.
-    Status(HarnessArgs),
+    Status(StatusArgs),
     /// Hook entry point, called by the harness.
     #[command(hide = true)]
     Hook(HookArgs),
 }
 
-/// `harness install|status`.
+/// The arguments shared by `harness install` and `harness status`.
 #[derive(Debug, Args)]
 pub struct HarnessArgs {
     /// The harnesses: claude, codex, factory, gemini, copilot, cursor, pi,
@@ -213,15 +238,35 @@ pub struct HarnessArgs {
     /// The scope: project, user, or local (local for Claude Code and Copilot only).
     #[arg(long, default_value = "project", value_name = "S")]
     pub scope: String,
-    /// Leave out a part, such as instructions, hooks, mcp, permissions, or statusline (repeatable).
-    #[arg(long, value_name = "PART")]
-    pub without: Vec<String>,
-    /// Overwrite parts edited by hand.
-    #[arg(long)]
-    pub force: bool,
     /// Print JSON.
     #[arg(long)]
     pub json: bool,
+}
+
+/// `harness status`.
+#[derive(Debug, Args)]
+pub struct StatusArgs {
+    /// The harnesses, the scope, and `--json`.
+    #[command(flatten)]
+    pub harness: HarnessArgs,
+}
+
+/// `harness install`.
+#[derive(Debug, Args)]
+pub struct InstallArgs {
+    /// The harnesses, the scope, and `--json`.
+    #[command(flatten)]
+    pub harness: HarnessArgs,
+    /// Overwrite PART even if it was edited by hand: a part such as instructions, hooks, mcp,
+    /// permissions, or statusline, or all for every part that the config doesn't decline
+    /// (repeatable, or separated by commas).
+    #[arg(
+        long,
+        value_name = "PART",
+        value_delimiter = ',',
+        value_parser = clap::builder::NonEmptyStringValueParser::new()
+    )]
+    pub force: Vec<String>,
 }
 
 /// `harness hook`.
@@ -230,7 +275,8 @@ pub struct HookArgs {
     /// The harness that runs the hook, such as claude.
     #[arg(value_name = "HARNESS")]
     pub name: String,
-    /// The hook event: session-start, prompt-submit, or stop.
+    /// The hook event: session-start, prompt-submit, stop, subagent-start, subagent-stop, or
+    /// pre-tool, which smllm acts on only before a sub-agent's SubagentHandback.
     #[arg(value_name = "EVENT")]
     pub hook: String,
 }

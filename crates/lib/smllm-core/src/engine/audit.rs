@@ -1,10 +1,12 @@
 //! The audit (ENG-11): one entry for each call that drives a session, built
-//! only when the store wants one.
+//! only when the store keeps an audit.
 
-use crate::engine::{Location, ParamValue, turn::Turn};
-use crate::host::HostError;
-use crate::prelude::*;
-use crate::record::{AuditBinding, AuditEntry};
+use crate::{
+    engine::{Location, ParamValue, turn::Turn},
+    host::HostError,
+    prelude::*,
+    record::{AuditBinding, AuditEntry},
+};
 
 /// What a call asked for.
 pub(crate) struct Ask<'p> {
@@ -12,16 +14,17 @@ pub(crate) struct Ask<'p> {
     pub source: &'static str,
     /// `bind`, `view`, `menu`, `fire`, or `stop`.
     pub call: &'static str,
-    /// The event a `fire` names.
+    /// The event given to a `fire`.
     pub event: Option<&'p str>,
     /// The params as given.
     pub params: &'p [(String, ParamValue)],
-    /// The call created the session: the entry holds its binding.
+    /// True when the call created the session, so that the entry records its
+    /// binding.
     pub created: bool,
 }
 
 impl<'p> Ask<'p> {
-    /// A call of the agent's, with no event.
+    /// A call by the agent, with no event.
     pub(crate) fn agent(call: &'static str) -> Self {
         Self {
             source: "agent",
@@ -33,8 +36,8 @@ impl<'p> Ask<'p> {
     }
 }
 
-/// Whether to audit this call: ask the store once, and note the instance the
-/// session holds before the call changes it.
+/// Decide whether to audit this call: ask the store once, and note the
+/// instance that the session holds before the call changes it.
 // sokf-implements: ENG-11_AC-5
 pub(crate) fn begin(turn: &mut Turn<'_, '_>) {
     if turn.host.store.wants_audit() {
@@ -43,7 +46,7 @@ pub(crate) fn begin(turn: &mut Turn<'_, '_>) {
     }
 }
 
-/// Hand the store the entry of a call that ended with `outcome` at `at`,
+/// Give the store the entry of a call that ended with `outcome` at `at`,
 /// and the text of its reply (ENG-11).
 // sokf-implements: ENG-11_AC-1
 // sokf-implements: ENG-11_AC-2

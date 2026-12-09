@@ -1,28 +1,32 @@
 //! smllm-wasm: `smllm-core` for JavaScript hosts (browser or Node).
 //!
 //! The machines come in as `smllm compile` JSON. The JS host supplies guards,
-//! actions, prompt files, pattern matching, time and randomness through one
-//! object; sessions and instances live in an in-memory store the host can
-//! export and import as JSON. Every call returns the core `Reply` as JSON.
+//! actions, prompt files, pattern matching, time, and randomness through one
+//! object. Sessions and instances are kept in an in-memory store that the
+//! host can export and import as JSON. Every call returns the core `Reply`
+//! as JSON.
 
 use core::sync::atomic::{AtomicU32, Ordering};
-use smllm_core::host::{
-    Action, Call, Clock, Guard, Host, HostError, Ids, InstructionSource, Matcher, MemoryStore,
-    Outcome, Store,
-};
-use smllm_core::model::Config;
-use smllm_core::record::{AuditEntry, HistoryEntry, Instance, Session, Status};
-use smllm_core::{Bind, ParamValue, Stop};
 
+use smllm_core::{
+    Bind, ParamValue, Stop,
+    host::{
+        Action, Call, Clock, Guard, Host, HostError, Ids, InstructionSource, Matcher, MemoryStore,
+        Outcome, Store,
+    },
+    model::Config,
+    record::{AuditEntry, HistoryEntry, Instance, Session, Status},
+};
 use smllm_json::{Fields, FromJson, JsonValue, ToJson};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 extern "C" {
-    /// The JS host object. Every method must exist but `wantsAudit` and
-    /// `audit`. Each is called with `catch`: a method that throws, or is
-    /// missing, is a host failure the engine handles (a failed guard or
-    /// action, a bad pattern, no audit), never an unwind through it.
+    /// The JS host object. Every method must exist, except `wantsAudit` and
+    /// `audit`, and except `checksJson` and `checkJson` for a host that
+    /// checks no schema. Each is called with `catch`: a method that throws,
+    /// or is missing, is a host failure that the engine handles (a failed
+    /// guard or action, a bad pattern, no audit), never an unwind through it.
     pub type JsHost;
 
     /// Guard of a host kind: `true` passes.
@@ -34,7 +38,8 @@ extern "C" {
         env: &str,
         cwd: &str,
     ) -> Result<bool, JsValue>;
-    /// Action of a host kind: `""` = success, else the failure detail.
+    /// Action of a host kind: `""` means success, and any other text is the
+    /// failure detail.
     #[wasm_bindgen(method, catch)]
     fn run(
         this: &JsHost,
@@ -43,7 +48,8 @@ extern "C" {
         env: &str,
         cwd: &str,
     ) -> Result<String, JsValue>;
-    /// Host kinds supported (`"command"` …).
+    /// Whether the host supports the guard or action kind `kind`, such as
+    /// `"command"`.
     #[wasm_bindgen(method, catch)]
     fn supports(this: &JsHost, kind: &str) -> Result<bool, JsValue>;
     /// A prompt file's text, or `undefined` when absent.
@@ -52,8 +58,8 @@ extern "C" {
     /// ECMA-262 `new RegExp(pattern).test(value)`.
     #[wasm_bindgen(method, catch, js_name = isMatch)]
     fn is_match(this: &JsHost, pattern: &str, value: &str) -> Result<bool, JsValue>;
-    /// Whether the host checks a JSON value against its schema; missing
-    /// means no.
+    /// Whether the host checks a JSON value against its schema. A missing
+    /// method means no.
     #[wasm_bindgen(method, catch, js_name = checksJson)]
     fn checks_json(this: &JsHost) -> Result<bool, JsValue>;
     /// The errors of the JSON text `value` against the JSON Schema `schema`,
@@ -66,16 +72,16 @@ extern "C" {
     /// A random 32-bit unsigned integer.
     #[wasm_bindgen(method, catch)]
     fn random(this: &JsHost) -> Result<u32, JsValue>;
-    /// One history entry of instance `id` of `machine`, as JSON: the host
-    /// keeps the log, the engine never reads it back.
+    /// One history entry of instance `id` of `machine`, as JSON. The host
+    /// keeps the log, and the engine never reads it back.
     #[wasm_bindgen(method, catch)]
     fn history(this: &JsHost, machine: &str, id: &str, entry: &str) -> Result<(), JsValue>;
-    /// A record as it is saved (`session`, `binding` or `instance`), as
+    /// A record as it is saved (`session`, `binding`, or `instance`), as
     /// JSON: the host persists what changed, never a snapshot per call
     /// (WASM-2).
     #[wasm_bindgen(method, catch)]
     fn put(this: &JsHost, kind: &str, key: &str, record: &str) -> Result<(), JsValue>;
-    /// Whether the host keeps an audit (ENG-11); missing means no.
+    /// Whether the host keeps an audit (ENG-11). A missing method means no.
     #[wasm_bindgen(method, catch, js_name = wantsAudit)]
     fn wants_audit(this: &JsHost) -> Result<bool, JsValue>;
     /// One audit entry as JSON, and the text of the call's reply.
@@ -113,7 +119,7 @@ fn env_json(env: &[(String, String)]) -> String {
 }
 
 impl Js<'_> {
-    /// `supports`, a throw meaning no.
+    /// `supports`, where a throw means no.
     fn kind_supported(&self, kind: &str) -> bool {
         self.0.supports(kind).unwrap_or(false)
     }
@@ -176,7 +182,7 @@ impl Matcher for Js<'_> {
     }
 
     // sokf-implements: WASM-1_AC-3
-    /// The host's `checkJson`, when its `checksJson` says that it checks: a
+    /// The host's `checkJson`, when its `checksJson` returns true: a
     /// throw or an answer that isn't a list of strings is an error of the
     /// value, so a broken check never lets a value through.
     fn check_json(&self, schema: &str, value: &str) -> Option<Vec<String>> {
@@ -208,8 +214,9 @@ impl Ids for Js<'_> {
     }
 }
 
-/// The in-memory store, with history handed to the host: state and log
-/// apart, so a snapshot holds current state only.
+/// The in-memory store, which hands the history to the host. The state and
+/// the log are kept apart, so that a snapshot contains only the current
+/// state.
 struct WasmStore<'a> {
     mem: &'a mut MemoryStore,
     host: &'a JsHost,
@@ -220,7 +227,7 @@ impl Store for WasmStore<'_> {
         self.mem.session(key)
     }
     // Each write goes to memory, then to the host: a host that throws loses
-    // that record, never the transition (as history).
+    // that record, never the transition, as with the history.
     // sokf-implements: WASM-2_AC-1
     fn put_session(&mut self, session: &Session) -> Result<(), HostError> {
         self.mem.put_session(session)?;
@@ -275,7 +282,8 @@ impl Store for WasmStore<'_> {
         self.mem.recent(machine, status, limit)
     }
     fn put_instance(&mut self, instance: &Instance) -> Result<(), HostError> {
-        // A conflict (version, ref) saves nothing: nothing to hand on.
+        // A conflict of version or ref saves nothing, so there is nothing to
+        // hand to the host.
         self.mem.put_instance(instance)?;
         let key = format!("{}/{}", instance.machine, instance.id);
         let _ = self.host.put("instance", &key, &json(instance));
@@ -296,7 +304,8 @@ impl Store for WasmStore<'_> {
     fn wants_audit(&self) -> bool {
         self.host.wants_audit().unwrap_or(false)
     }
-    /// A host that throws loses that entry, never the call, as history.
+    /// A host that throws loses that entry, never the call, as with the
+    /// history.
     fn append_audit(&mut self, entry: &AuditEntry, reply: &str) -> Result<(), HostError> {
         let _ = self.host.audit(&json(entry), reply);
         Ok(())
@@ -434,11 +443,12 @@ impl ToJson for ParamViews<'_> {
     }
 }
 
-/// A tool call's session, event and params.
+/// A tool call's session, event, and params.
 type ToolArgs = (Option<String>, Option<String>, Vec<(String, ParamValue)>);
 
-/// A tool call's `session`, `event` and `params`, with the MCP server's
-/// rules: an empty or null string is absent; params is an object.
+/// A tool call's `session`, `event`, and `params`, with the MCP server's
+/// rules: an empty string or null counts as absent, and `params` must be an
+/// object.
 fn tool_args(args: &str) -> Result<ToolArgs, String> {
     let mut f = smllm_json::parse(args)
         .and_then(Fields::from_json)
@@ -458,7 +468,8 @@ fn tool_args(args: &str) -> Result<ToolArgs, String> {
     Ok((session, event, params))
 }
 
-/// Parse JSON; `what` says what failed, before the parser's own detail.
+/// Parse JSON. The error gives `what`, which says what failed, then the
+/// parser's detail.
 fn from_json<T: FromJson>(json: &str, what: &str) -> Result<T, JsError> {
     smllm_json::from_str(json).map_err(|e| JsError::new(&format!("{what}: {e}")))
 }
@@ -498,6 +509,9 @@ impl Engine {
             matcher: &s,
             clock: &s,
             ids: &mut i,
+            // A JavaScript host has no rules for directories, so the engine
+            // takes each one as given (ENG-4).
+            dirs: None,
         };
         f(&self.engine, &mut host)
     }
@@ -511,7 +525,8 @@ impl Engine {
         json(&out)
     }
 
-    /// Bind a session; returns the reply JSON (its `session` is the key).
+    /// Bind a session, and return the reply as JSON, whose `session` is the
+    /// key.
     pub fn bind(
         &mut self,
         harness: &str,
@@ -551,8 +566,8 @@ impl Engine {
             .map_err(err)
     }
 
-    /// Fire an event for the agent; `params` is a JSON object, of strings
-    /// except for a JSON param's value.
+    /// Fire an event for the agent. `params` is a JSON object whose values
+    /// are strings, except for a JSON param's value.
     pub fn fire(
         &mut self,
         key: Option<String>,
@@ -601,11 +616,11 @@ impl Engine {
         .map_err(err)
     }
 
-    /// The stop decision as JSON (AGT-8..6): `{"decision": "allow"}` = may
-    /// stop; `{"decision": "block", "text"}` = hold the agent with the events
-    /// list; `{"decision": "runaway", "text"}` = let it stop, showing the
-    /// list to the user (the harness was already continuing because of a
-    /// block, and no event was fired since).
+    /// The stop decision as JSON (AGT-8..6). `{"decision": "allow"}` lets
+    /// the agent stop. `{"decision": "block", "text"}` keeps the agent
+    /// working, with the events list. `{"decision": "runaway", "text"}` lets
+    /// the agent stop, and shows the list to the user, because the harness
+    /// was already continuing after a block, and no event was fired since.
     pub fn stop(&mut self, key: &str, stop_hook_active: bool) -> Result<String, JsError> {
         let decision = self
             .with(|e, h| e.stop(h, key, stop_hook_active))
@@ -671,8 +686,8 @@ impl Engine {
         json(&reply)
     }
 
-    /// The state's text for a model without tools; `schemas` shows each
-    /// JSON param's schema (ENG-7).
+    /// The state's text for a model without tools. With `schemas`, the text
+    /// shows each JSON param's schema (ENG-7).
     // sokf-implements: WASM-9_AC-1
     #[wasm_bindgen(js_name = stateText)]
     pub fn state_text(&mut self, key: &str, schemas: bool) -> Result<String, JsError> {
@@ -724,7 +739,8 @@ impl Engine {
         Ok(out)
     }
 
-    /// Sessions, bindings and instances as JSON (history went to the host).
+    /// Sessions, bindings, and instances as JSON. The history has already
+    /// gone to the host.
     #[wasm_bindgen(js_name = exportState)]
     pub fn export_state(&self) -> String {
         json(&self.store)

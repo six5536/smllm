@@ -1,7 +1,6 @@
 //! The parsed tree.
 
-use alloc::string::String;
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 
 /// A JSON value. Objects keep their fields in document order, duplicates
 /// included ([`crate::Fields`] decides what a duplicate means).

@@ -114,6 +114,7 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
 - enter: Start a new instance of a state machine, or continue one.
     stateMachine (required): The state machine to enter.
     state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.
+    cwd (optional): The instance's working directory: absolute, or relative to the session's folder. Omit it to start a new instance in the session's folder, or to keep an existing one's directory.
 </events>
 </smllm>
 [exit 1]

@@ -1,4 +1,5 @@
-//! `init`, `new`, `validate`, `compile`, `info schema` (CLI-1..3, 11, 13).
+//! `init`, `new`, `validate`, `compile`, `info schema`, and `info rules`
+//! (CLI-1..3, 11, 13).
 
 use std::path::{Path, PathBuf};
 
@@ -9,11 +10,13 @@ use smllm_format::{
     load_machine, machine_template,
 };
 
-use crate::cli::{CompileArgs, InitArgs, NewArgs, ValidateArgs};
-use crate::error::{Error, Result};
-use crate::output::{self, EXIT_ERRORS, EXIT_OK};
-use crate::paths::{self, CONFIG_FILE, PROJECT_DIR};
-use crate::runtime::Runtime;
+use crate::{
+    cli::{CompileArgs, InitArgs, NewArgs, ValidateArgs},
+    error::{Error, Result},
+    output::{self, EXIT_ERRORS, EXIT_OK},
+    paths::{self, CONFIG_FILE, PROJECT_DIR},
+    runtime::Runtime,
+};
 
 /// `smllm init [--user]`.
 // sokf-implements: CLI-1_AC-1
@@ -23,8 +26,8 @@ pub fn init(args: &InitArgs) -> Result<u8> {
     } else {
         paths::cwd()?.join(PROJECT_DIR).join(CONFIG_FILE)
     };
-    // A file holding only declined harness parts gets the template too,
-    // its own text kept after it.
+    // A file that contains only declined harness parts also gets the
+    // template, with the file's text after the template.
     let created = !path.exists() || !paths::configures(&path);
     if created {
         let kept = std::fs::read_to_string(&path).unwrap_or_default();
@@ -72,7 +75,8 @@ pub fn new(args: &NewArgs, explicit: Option<&Path>) -> Result<u8> {
         return Ok(EXIT_OK);
     }
     let here = paths::cwd()?;
-    // `--config` / SMLLM_CONFIG, else the nearest project config.
+    // The config given by `--config` or `SMLLM_CONFIG`, else the nearest
+    // project config.
     let config = match paths::explicit(explicit) {
         Some(p) => here.join(p),
         None => paths::project_config(&here).ok_or_else(|| {
@@ -85,16 +89,18 @@ pub fn new(args: &NewArgs, explicit: Option<&Path>) -> Result<u8> {
         .clone()
         .map_or(config_dir.clone(), |d| here.join(d));
     let file = dir.join(format!("{}.smllm.yaml", args.id));
-    // A dangling symlink counts too: the write would follow it.
+    // A dangling symbolic link also counts, because the write would follow
+    // it.
     if std::fs::symlink_metadata(&file).is_ok() {
         return Err(Error::msg(format!(
             "{} already exists",
             output::shown(&file)
         )));
     }
-    // Prepare the config edit first: a failure leaves every file as found (CLI-12).
+    // Prepare the edit of the config first, so that a failure leaves every
+    // file as it was (CLI-12).
     let registered = register(&config, &config_dir, &file)?;
-    // The folders that the write creates, deepest first.
+    // The folders created by the write, deepest first.
     let created: Vec<&Path> = dir.ancestors().take_while(|d| !d.exists()).collect();
     let unmake = || {
         for d in &created {
@@ -105,8 +111,8 @@ pub fn new(args: &NewArgs, explicit: Option<&Path>) -> Result<u8> {
         unmake();
         return Err(e.into());
     }
-    // A config that can't be written takes the new machine file, and the
-    // folders made for it, with it.
+    // If the config can't be written, remove the new machine file and the
+    // folders made for it.
     // sokf-implements: CLI-12_AC-1
     if let Err(e) = write_atomic(&config, &registered) {
         let e = Error::from(e);
@@ -136,7 +142,8 @@ pub fn new(args: &NewArgs, explicit: Option<&Path>) -> Result<u8> {
     Ok(EXIT_OK)
 }
 
-/// `config` with `file` added to `[machines] files`, formatting kept.
+/// The text of `config` with `file` added to `[machines] files`, and the
+/// rest of its formatting as it was.
 fn register(config: &Path, config_dir: &Path, file: &Path) -> Result<String> {
     let text = std::fs::read_to_string(config).map_err(|e| Error::io(config, e))?;
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| {
@@ -174,8 +181,8 @@ fn relative(base: &Path, path: &Path) -> PathBuf {
 
 // sokf-implements: FMT-10_AC-10
 /// The schemas of `json` params that smllm can't use to check a value
-/// (FMT-10), such as one with a `pattern` that isn't a regular expression,
-/// which would refuse every value at run time.
+/// (FMT-10), such as a schema with a `pattern` that isn't a regular
+/// expression, which would refuse every value at run time.
 fn unusable_schemas(rt: &Runtime) -> Findings {
     let mut out = Findings::default();
     for src in &rt.sources {
@@ -208,8 +215,9 @@ fn unusable_schemas(rt: &Runtime) -> Findings {
     out
 }
 
-/// Saved instances whose state no longer exists (CLI-3), and instance
-/// files that cannot be read (skipped everywhere else, STORE-1).
+/// The saved instances whose state no longer exists (CLI-3), and the
+/// instance files and ref marker files that can't be read (STORE-1), which
+/// every other command skips.
 // sokf-implements: CLI-3_AC-2
 fn saved_states(rt: &mut Runtime) -> Findings {
     let mut out = Findings::default();

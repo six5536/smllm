@@ -1,25 +1,27 @@
-//! smllm-json impls writing and reading the serde feature's JSON, byte for
-//! byte, for `smllm-wasm`. Structs go through [`object!`], whose
-//! field list mirrors the serde derive: the JSON name, and whether serde
-//! requires the field (`req`), defaults it (`default`; every `Option` field
-//! is one) or also leaves it out while empty (`skip`), false (`flag`), or
-//! its default value (`skip_default`). The tests prove the two agree.
+//! The `smllm-json` implementations that write and read the same JSON as
+//! the serde feature, byte for byte, for `smllm-wasm`. Each struct uses
+//! [`object!`], whose field list mirrors the serde derive: the JSON name,
+//! and whether serde requires the field (`req`) or defaults it (`default`,
+//! as for every `Option` field). Serde can also leave a defaulted field out
+//! while it is empty (`skip`), false (`flag`), or its default value
+//! (`skip_default`). The tests check that the two agree.
 
 use smllm_json::{Error, Fields, FromJson, JsonValue, ToJson, object};
 
-use crate::engine::{InstanceStatus, Location, Reply, SessionStatus};
-use crate::host::MemoryStore;
-use crate::model::{
-    ActionDef, Config, EventDef, GuardDef, InstanceSpec, Invoke, Machine, On, ParamKind, ParamSpec,
-    Position, Prompt, SharedAction, State, Transition, Value,
+use crate::{
+    engine::{InstanceStatus, Location, Reply, SessionStatus},
+    host::MemoryStore,
+    model::{
+        ActionDef, Config, EventDef, GuardDef, InstanceSpec, Invoke, Machine, On, ParamKind,
+        ParamSpec, Position, Prompt, SharedAction, State, Transition, Value,
+    },
+    prelude::*,
+    record::{AuditBinding, AuditEntry, HistoryEntry, Instance, InstanceKey, Session, Status},
+    utils::SmallMap,
 };
-use crate::prelude::*;
-use crate::record::{
-    AuditBinding, AuditEntry, HistoryEntry, Instance, InstanceKey, Session, Status,
-};
-use crate::utils::SmallMap;
 
-/// `ToJson` + `FromJson` for a struct as a JSON object of the given names.
+/// `ToJson` and `FromJson` for a struct, as a JSON object with the given
+/// field names.
 macro_rules! object {
     ($ty:ident { $($f:ident: $name:literal $mode:ident),* $(,)? }) => {
         impl ToJson for $ty {
@@ -155,6 +157,7 @@ object!(Instance {
     version: "version" req,
     visits: "visits" default,
     resume_state: "resumeState" default,
+    cwd: "cwd" default,
     created: "created" req,
     updated: "updated" req,
 });
@@ -169,6 +172,7 @@ object!(Session {
     interrupted: "interrupted" default,
     yielded: "yielded" default,
     blocked: "blocked" default,
+    released: "released" default,
     created: "created" req,
     last_active: "lastActive" req,
 });
@@ -208,8 +212,9 @@ object!(AuditBinding {
     configs: "configs" default,
 });
 
-/// Its fields are private (its indexes are derived): written through its
-/// accessors, read through [`MemoryStore::from_parts`], which builds them.
+/// The store's fields are private, because its indexes are derived. Its
+/// JSON is written through its accessors, and read through
+/// [`MemoryStore::from_parts`], which builds the indexes.
 impl ToJson for MemoryStore {
     fn write_json(&self, out: &mut String) {
         let mut o = object(out);
@@ -280,7 +285,7 @@ impl<V: ToJson> ToJson for SmallMap<V> {
     }
 }
 
-/// Key order, a repeated key's last value winning (as serde reads a map).
+/// In key order, and with a repeated key's last value, as serde reads a map.
 impl<V: FromJson> FromJson for SmallMap<V> {
     fn from_json(value: JsonValue) -> Result<Self, Error> {
         let mut map = SmallMap::new();
@@ -357,7 +362,7 @@ impl FromJson for Status {
     }
 }
 
-/// Untagged: a string, integer, boolean or list of strings.
+/// Untagged: a string, an integer, a boolean, or a list of strings.
 impl ToJson for Value {
     fn write_json(&self, out: &mut String) {
         match self {

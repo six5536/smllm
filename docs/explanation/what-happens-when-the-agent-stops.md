@@ -27,7 +27,7 @@ The block of a blocked stop is the header and the events list of the state, with
 
 An agent ends its turn when its model stops calling tools. That point often comes too early: the agent leaves out a step, or it stops to report what it did before the work is finished. smllm blocks the stop because the machine's state, not the agent's text, records whether the work is finished.
 
-The block names the events that the agent can fire. They are the state's own events, which move the work on, and the built-in events `yield`, `pause`, and `unmatched`. Each one is a decision about the work, and smllm records each in the instance's history and in the session's audit. A stop is then a choice that you can read later, and not a step that the agent skipped without a trace.
+The block names the events that the agent can fire. They are the state's own events, which move the work on, and the built-in events `yield`, `pause`, `unmatched`, and `changeDirectory`. Each one is a decision about the work, and smllm records each in the instance's history and in the session's audit. A stop is then a choice that you can read later, and not a step that the agent skipped without a trace.
 
 ## Yield and pause
 
@@ -49,6 +49,8 @@ smllm also lets the agent stop when the machine of the session's instance is no 
 When the agent tries to stop again straight after a blocked stop, without firing an event, smllm lets the stop through. The harness tells the hook that the agent is going on only because of the earlier block, and the session records that no event was fired since. An agent that can't go on, for example because it is stuck, would otherwise loop between the stop and the block without end.
 
 smllm records this stop as `runaway` in the session's audit, which `smllm session show KEY --audit` prints, and writes the events list to standard error. The instance stays in its state. Your next prompt clears the record of the block, so that the next stop is blocked again.
+
+In Claude Code's auto mode, a sub-agent can also end its turn by handing back its report, and smllm lets a second hand-back in a row through in the same way. The hand-back ends the sub-agent's turn, so smllm then also lets the sub-agent's stops through until the sub-agent fires an event or the harness starts it again. Otherwise smllm would block the sub-agent's stop that follows the hand-back, and the sub-agent would read the block only when your agent resumes it.
 
 ## Harnesses that can't block a stop
 

@@ -24,6 +24,7 @@ The commands:
 - [`smllm instance`](#smllm-instance)
 - [`smllm instance list`](#smllm-instance-list)
 - [`smllm instance show`](#smllm-instance-show)
+- [`smllm trust`](#smllm-trust)
 - [`smllm harness`](#smllm-harness)
 - [`smllm harness install`](#smllm-harness-install)
 - [`smllm harness status`](#smllm-harness-status)
@@ -53,6 +54,7 @@ Documentation: <https://github.com/six5536/smllm>
 - `fire` — Fire an event from the shell, as the smllm tool does.
 - `session` — List sessions, or show where one is.
 - `instance` — List instances, or show one with its history.
+- `trust` — Trust a folder in which the commands of the state machines can run, with every folder below it.
 - `harness` — Install or check a harness integration (Claude Code, Codex, Cursor, and others).
 - `graph` — Print the states and transitions of the state machines.
 - `info` — Print reference information.
@@ -195,6 +197,24 @@ Show an instance, by id or ref, with its history
 
 - `--json` — Print JSON.
 
+## `smllm trust`
+
+Trust a folder in which the commands of the state machines can run, with every folder below it.
+
+smllm runs an instance's commands only in a trusted folder or in a folder below one. The trusted folders are the folders trusted with this command, the project folder of each of the session's configs, the folder of each machine file loaded from those configs, and the session's working folder. `smllm harness install` denies this command to agents.
+
+**Usage:** `smllm trust [OPTIONS] [DIR]`
+
+### Arguments
+
+- `<DIR>` — The folder (default: the working folder).
+
+### Options
+
+- `--untrust` — Remove the trust of DIR instead.
+- `--show` — List the folders trusted with this command.
+- `--json` — Print JSON.
+
 ## `smllm harness`
 
 Install or check a harness integration (Claude Code, Codex, Cursor, and others)
@@ -221,9 +241,8 @@ Install or update a harness integration
 - `--scope <S>` — The scope: project, user, or local (local for Claude Code and Copilot only).
 
   Default value: `project`
-- `--without <PART>` — Leave out a part, such as instructions, hooks, mcp, permissions, or statusline (repeatable).
-- `--force` — Overwrite parts edited by hand.
 - `--json` — Print JSON.
+- `--force <PART>` — Overwrite PART even if it was edited by hand: a part such as instructions, hooks, mcp, permissions, or statusline, or all for every part that the config doesn't decline (repeatable, or separated by commas).
 
 ## `smllm harness status`
 
@@ -240,8 +259,6 @@ Show the state of each part of a harness integration
 - `--scope <S>` — The scope: project, user, or local (local for Claude Code and Copilot only).
 
   Default value: `project`
-- `--without <PART>` — Leave out a part, such as instructions, hooks, mcp, permissions, or statusline (repeatable).
-- `--force` — Overwrite parts edited by hand.
 - `--json` — Print JSON.
 
 ## `smllm graph`

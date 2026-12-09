@@ -8,3 +8,4 @@ pub mod hook;
 pub mod mcp;
 pub mod state;
 pub mod statusline;
+pub mod trust;

@@ -1,16 +1,15 @@
 //! The check of a schema against the meta-schema of its draft (FMT-10).
 //!
-//! The meta-schemas are copies of those that json-schema.org publishes for
-//! draft-07 and 2020-12, in `meta/`. The check is a small validator that
-//! knows only the keywords that those meta-schemas use, because it checks
-//! nothing else: `$ref`, `$dynamicRef`, `type`, `enum`, `const`,
+//! The meta-schemas, in `meta/`, are copies of those published by
+//! json-schema.org for draft-07 and 2020-12. The check is a small validator
+//! that implements only the keywords used by those meta-schemas, because it
+//! checks no other schema: `$ref`, `$dynamicRef`, `type`, `enum`, `const`,
 //! `properties`, `additionalProperties`, `patternProperties`,
 //! `propertyNames`, `items`, `minItems`, `uniqueItems`, `minimum`,
 //! `exclusiveMinimum`, `pattern`, `required`, `allOf`, `anyOf`, `oneOf`, and
 //! `not`. It treats `format` as an annotation, as both drafts do by default.
 
-use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::{collections::HashMap, sync::OnceLock};
 
 use serde_json::{Map, Value};
 
@@ -24,7 +23,7 @@ pub(crate) enum Draft {
 }
 
 impl Draft {
-    /// The draft that a `$schema` URI names, if smllm reads it.
+    /// The draft of a `$schema` URI, if smllm reads that draft.
     pub(crate) fn of_uri(uri: &str) -> Option<Draft> {
         let uri = uri.strip_suffix('#').unwrap_or(uri);
         let uri = uri
@@ -37,7 +36,7 @@ impl Draft {
         }
     }
 
-    /// The draft's `$schema` URI, as its meta-schema writes it.
+    /// The draft's `$schema` URI, in the form that its meta-schema uses.
     pub(crate) fn uri(self) -> &'static str {
         match self {
             Draft::D7 => "http://json-schema.org/draft-07/schema#",
@@ -100,7 +99,7 @@ fn metas() -> &'static HashMap<String, Value> {
             } else {
                 format!("{D2020}{id}")
             };
-            // The files are part of the crate, and a test reads each one.
+            // The files are part of the crate, and a test parses each one.
             let value = serde_json::from_str(text).unwrap_or(Value::Bool(true));
             out.insert(id, value);
         }
@@ -108,8 +107,8 @@ fn metas() -> &'static HashMap<String, Value> {
     })
 }
 
-/// Check `schema` against the meta-schema of `draft`: `Err` holds the first
-/// problem, with the place in `schema` where it is.
+/// Check `schema` against the meta-schema of `draft`. `Err` contains the
+/// first problem and its place in `schema`.
 pub(crate) fn check(draft: Draft, schema: &Value) -> Result<(), String> {
     let root = draft.id();
     let Some(meta) = metas().get(root) else {
@@ -121,7 +120,7 @@ pub(crate) fn check(draft: Draft, schema: &Value) -> Result<(), String> {
 
 struct Validator {
     /// The meta-schema that the check started from: the outermost dynamic
-    /// scope, where a `$dynamicRef` lands.
+    /// scope, which a `$dynamicRef` resolves to.
     root: &'static str,
 }
 
@@ -313,8 +312,8 @@ impl Validator {
     }
 }
 
-/// The meta-schema that `r` names from `base`, and the part of it that the
-/// fragment points to.
+/// The meta-schema that `r` refers to from `base`, and the part of it that
+/// the fragment points to.
 fn resolve(base: &str, r: &str) -> Result<(&'static str, &'static Value), String> {
     let (uri, fragment) = r.split_once('#').unwrap_or((r, ""));
     let id = if uri.is_empty() {
@@ -367,7 +366,7 @@ fn type_check(t: &Value, inst: &Value, at: &str) -> Result<(), String> {
     }
 }
 
-/// The JSON type of `v`, as JSON Schema names it.
+/// The JSON type of `v`, as JSON Schema calls it.
 fn kind(v: &Value) -> &'static str {
     match v {
         Value::Null => "null",
@@ -379,7 +378,7 @@ fn kind(v: &Value) -> &'static str {
     }
 }
 
-/// A key as a JSON pointer writes it.
+/// `key`, escaped for a JSON pointer.
 fn escape(key: &str) -> String {
     key.replace('~', "~0").replace('/', "~1")
 }

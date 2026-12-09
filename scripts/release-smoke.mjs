@@ -1,21 +1,33 @@
 #!/usr/bin/env node
-// Behavioural smoke test for a compiled smllm binary: run the real thing and
-// assert what a user sees — the version line, a real config, JSON output and
-// the exit codes. Release CI runs it against each built artifact its runner can
-// execute; locally run `npm run smoke` after `cargo build --release -p smllm`.
+// Behavioural smoke test of a compiled smllm binary: runs the binary and
+// checks what a user sees, which is the version line, a real config, the JSON
+// output, and the exit codes. The release build in CI runs it against each
+// built binary that its runner can run. To run it on your machine, build the
+// release binary with `cargo build --release -p smllm`, then run
+// `mise run test:smoke`.
 //
-// This deliberately mirrors crates/app/smllm/tests/it/cli.rs: those tests prove the
-// code is right, this proves the *shipped artifact* is. Extend both together.
+// This test mirrors crates/app/smllm/tests/it/cli.rs on purpose: those tests
+// show that the code is right, and this test shows that the shipped artefact
+// is right. When you extend one, extend the other.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const bin = resolve(
-  process.argv[2] ??
-    join("target", "release", process.platform === "win32" ? "smllm.exe" : "smllm"),
-);
+// Without an argument, the script tests the newer of two binaries: the local
+// release build, and the binary that a release build staged in the host's
+// platform package. A release build in CI stages its binary and leaves no
+// local release build. On a developer's machine, build the release binary
+// first, so that it is newer than a binary that an earlier release build left
+// staged, because test:smoke builds one only when no binary is staged.
+const exe = process.platform === "win32" ? "smllm.exe" : "smllm";
+const candidates = [
+  join("target", "release", exe),
+  join("packages", `smllm-${process.platform}-${process.arch}`, "bin", exe),
+].filter((path) => existsSync(path));
+const newest = candidates.toSorted((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+const bin = resolve(process.argv[2] ?? newest ?? join("target", "release", exe));
 
 function fail(message) {
   console.error(`release-smoke: ${message}`);
@@ -26,7 +38,7 @@ if (!existsSync(bin)) {
   fail(`no binary at ${bin} — build first: cargo build --release -p smllm`);
 }
 
-/** Run the binary, asserting the exit status; returns the spawn result. */
+/** Runs the binary, checks its exit status, and returns the spawn result. */
 function run(args, expectStatus, opts = {}) {
   const r = spawnSync(bin, args, { encoding: "utf8", ...opts });
   if (r.error) {
@@ -47,7 +59,7 @@ if (!/^smllm \d+\.\d+\.\d+/.test(version)) {
 }
 
 // --- A real config: init, scaffold, validate, fire -------------------------
-// Isolated user dirs so the smoke run never touches the runner's home.
+// Separate user dirs, so that the smoke run never touches the runner's home.
 const tmp = mkdtempSync(join(tmpdir(), "smllm-smoke-"));
 const env = {
   ...process.env,
@@ -99,4 +111,6 @@ if (!unknown.stderr.startsWith("error: ")) {
 }
 run(["--definitely-not-a-flag"], 2);
 
-console.log(`release-smoke OK: ${version} validates, fires, renders JSON, exits 1 on a rejected event and 2 on error (${bin})`);
+console.log(
+  `release-smoke OK: ${version} validates, fires, renders JSON, exits 1 on a rejected event and 2 on error (${bin})`,
+);

@@ -1,24 +1,31 @@
-//! The file store: sessions, bindings and the audit ([`audit`]) under the
-//! user's state dir, instances and history in `state/` beside their config
-//! ([`instances`]); atomic writes, a file lock and instance versions (STO,
+//! The file store: sessions, bindings, the audit ([`audit`]), and the
+//! trusted folders ([`trust`]) under the user's state directory, and
+//! instances and history in `state/` beside their config ([`instances`]).
+//! The store uses atomic writes, a file lock, and instance versions (STO,
 //! AGT-10).
 
 mod audit;
 mod instances;
 #[cfg(test)]
 mod races;
+mod trust;
 
-use std::collections::HashMap;
-use std::fs::{self, File, OpenOptions};
-use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    fs::{self, File, OpenOptions},
+    io::Write as _,
+    path::{Path, PathBuf},
+};
 
 use agent_harness_adapter_core::fs as fs_kit;
-use smllm_core::host::{HostError, Store};
-use smllm_core::record::{AuditEntry, HistoryEntry, Instance, Session, Status};
+use smllm_core::{
+    host::{HostError, Store},
+    record::{AuditEntry, HistoryEntry, Instance, Session, Status},
+};
 
 // sokf-implements: STORE-1_AC-1
-/// Sessions under `user`, instances under each machine's state dir.
+/// Sessions under `user`, and instances under each machine's state
+/// directory.
 pub struct FsStore {
     user: PathBuf,
     machines: HashMap<String, PathBuf>,
@@ -32,8 +39,9 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, H
     read_json_why(path).map_err(|why| other(format!("{}: {why}", smllm_format::path_text(path))))
 }
 
-/// The JSON of the file at `path`, `None` when there is no file, or why it
-/// can't be read, without the path, for a finding that names the file.
+/// The JSON of the file at `path`, `None` when there is no file, or the
+/// reason why the file can't be read. The reason leaves out the path, for a
+/// finding that gives the file separately.
 fn read_json_why<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
     let text = match fs::read_to_string(path) {
         Ok(t) => t,
@@ -45,15 +53,17 @@ fn read_json_why<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T
         .map_err(|e| format!("it isn't valid JSON: {e}"))
 }
 
-/// Write via a temp file + rename, so readers never see half a file.
+/// Write through a temporary file and a rename, so that readers never see
+/// half a file.
 // sokf-implements: STORE-4_AC-1
 fn write(path: &Path, text: &str) -> Result<(), HostError> {
     fs_kit::write_atomic(path, text).map_err(other)
 }
 
-/// A file name from arbitrary text (harness session ids).
+/// A file name from any text, such as a harness session id.
 fn safe(name: &str) -> String {
-    // Injective: `_` and other bytes are %-escaped, so `a/b` and `a_b` differ.
+    // Distinct texts give distinct names: `_` and the other bytes are
+    // %-escaped, so `a/b` and `a_b` differ.
     let mut out = String::with_capacity(name.len());
     for b in name.bytes() {
         if b.is_ascii_alphanumeric() || b == b'-' {
@@ -66,12 +76,13 @@ fn safe(name: &str) -> String {
 }
 
 impl FsStore {
-    /// A store with sessions under `user`; `machines` maps machine id → state dir.
+    /// A store with sessions under `user`. `machines` maps each machine id
+    /// to its state directory.
     pub fn new(user: PathBuf, machines: HashMap<String, PathBuf>) -> Self {
         Self { user, machines }
     }
 
-    /// Sessions and bindings only: no machine is configured.
+    /// A store of sessions and bindings only, with no machine configured.
     pub fn user() -> crate::error::Result<Self> {
         Ok(Self::new(crate::paths::user_state_dir()?, HashMap::new()))
     }
@@ -121,15 +132,15 @@ impl FsStore {
             .collect()
     }
 
-    /// The lines of session `key`'s audit, as the file holds them; none
-    /// when the session has no audit file.
+    /// The lines of session `key`'s audit, as the file contains them, or
+    /// none when the session has no audit file.
     pub fn audit(&self, key: &str) -> Result<Option<Vec<String>>, HostError> {
         audit::read(&audit::path(&self.user, key))
     }
 
-    /// Every instance file of `machine`, both shelves: the readable ones
-    /// by id, and the unreadable ones with why (`validate` reports those,
-    /// STORE-1).
+    /// Every instance file of `machine` on every shelf: the readable
+    /// instances by id, and the unreadable files with the reason for each,
+    /// which `validate` reports (STORE-1).
     pub fn scan(&self, machine: &str) -> (Vec<Instance>, Vec<(PathBuf, String)>) {
         match self.machine_dir(machine) {
             Ok(dir) => instances::scan(&dir, None),
@@ -137,8 +148,8 @@ impl FsStore {
         }
     }
 
-    /// Ref marker files of `machine` that cannot be read, with why
-    /// (`validate` reports those; smllm reads refs without them).
+    /// The ref marker files of `machine` that can't be read, with the reason
+    /// for each, which `validate` reports. smllm finds refs without them.
     pub fn unreadable_markers(&self, machine: &str) -> Vec<(PathBuf, String)> {
         self.machine_dir(machine)
             .map(|dir| instances::unreadable_markers(&dir))
@@ -201,13 +212,13 @@ impl Store for FsStore {
     }
 
     /// The machine's readable instances. An unreadable or corrupt file is
-    /// skipped, so one bad file cannot break every idle list and status
-    /// line; `validate` reports it ([`FsStore::scan`]).
+    /// skipped, so that one bad file can't break every idle list and status
+    /// line, and `validate` reports it ([`FsStore::scan`]).
     fn instances(&mut self, machine: &str) -> Result<Vec<Instance>, HostError> {
         Ok(self.scan(machine).0)
     }
 
-    /// One shelf: a paused list reads no completed instance.
+    /// Only one shelf, so that a paused list reads no completed instance.
     fn instances_with(
         &mut self,
         machine: &str,
@@ -219,7 +230,7 @@ impl Store for FsStore {
         })
     }
 
-    /// A listing of one shelf, no file read.
+    /// A listing of one shelf, which reads no file.
     fn count(&mut self, machine: &str, status: Status) -> Result<usize, HostError> {
         Ok(match self.machine_dir(machine) {
             Ok(dir) => instances::count(&dir, status),
@@ -240,7 +251,7 @@ impl Store for FsStore {
         })
     }
 
-    /// One marker file.
+    /// One read of a marker file.
     fn instance_by_ref(
         &mut self,
         machine: &str,
@@ -290,9 +301,9 @@ impl Store for FsStore {
 
 #[cfg(test)]
 mod tests {
+    use smllm_core::{SmallMap, record::Status};
+
     use super::*;
-    use smllm_core::SmallMap;
-    use smllm_core::record::Status;
 
     pub(super) fn inst(v: u64) -> Instance {
         Instance {
@@ -305,6 +316,7 @@ mod tests {
             version: v,
             visits: SmallMap::new(),
             resume_state: None,
+            cwd: None,
             created: 0,
             updated: 0,
         }
@@ -339,8 +351,8 @@ mod tests {
         assert_eq!(s.put_instance(&b), Err(HostError::Conflict));
         b.r#ref = Some("GH-2".into());
         s.put_instance(&b).unwrap();
-        // Only a new ref is checked against the others: a
-        // clash made by hand does not stop the instance from saving.
+        // Only a new ref is checked against the others, so a clash made by
+        // hand doesn't stop the instance from saving.
         let mut clash = b.clone();
         clash.id = "i-3".into();
         fs::write(
@@ -351,7 +363,7 @@ mod tests {
         b.version += 1;
         s.put_instance(&b).unwrap();
         fs::remove_file(d.join("proj/state/dev/active/i-3.json")).unwrap();
-        // A corrupt instance file is skipped, and reported.
+        // A corrupt instance file is skipped and reported.
         fs::write(d.join("proj/state/dev/active/i-bad.json"), "{ nope").unwrap();
         assert_eq!(s.instances("dev").unwrap().len(), 2);
         let bad = s.scan("dev").1;
@@ -396,8 +408,9 @@ mod tests {
         fs::remove_dir_all(d).ok();
     }
 
-    // `count` lists a shelf; `recent` reads its newest files only, ties in
-    // file time included, and orders them as the idle list does (AGT-9).
+    // `count` lists a shelf. `recent` reads only the shelf's newest files,
+    // including the files whose times tie, and orders them as the idle list
+    // does (AGT-9).
     // sokf-tests: AGT-9_AC-2
     #[test]
     fn count_and_recent_read_little() {
@@ -413,7 +426,7 @@ mod tests {
             let mut i = inst(1);
             i.id = format!("i-{n}");
             i.status = Status::Paused;
-            // Two share the newest time: the label decides between them.
+            // Two instances share the newest time, and the label orders them.
             i.updated = if n >= 4 { 100 } else { n };
             s.put_instance(&i).unwrap();
         }
@@ -427,14 +440,14 @@ mod tests {
             ids(s.recent("dev", Status::Paused, 3).unwrap()),
             ["i-4", "i-5", "i-3"]
         );
-        // A file nobody can read is not counted as an instance by `recent`.
+        // `recent` doesn't count a file that can't be read as an instance.
         fs::write(paused.join("i-z.json"), "{ nope").unwrap();
         assert_eq!(
             ids(s.recent("dev", Status::Paused, 2).unwrap()),
             ["i-4", "i-5"]
         );
-        // Every file's time tied (a coarse clock): all are read, and
-        // `updated` still orders them.
+        // When every file has the same time, as with a coarse clock,
+        // `recent` reads every file, and `updated` still orders them.
         let t = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
         for e in fs::read_dir(&paused).unwrap().flatten() {
             fs::File::options()
@@ -451,9 +464,8 @@ mod tests {
         fs::remove_dir_all(d).ok();
     }
 
-    // A shelf per status (`active/`, …, `done/`), refs as marker files,
-    // histories in `history/`; reads write
-    // nothing.
+    // A shelf for each status (`active/`, …, `done/`), refs as marker files,
+    // and histories in `history/`. Reads write nothing.
     // sokf-tests: AGT-10_AC-4
     // sokf-tests: AGT-10_AC-5
     #[test]
@@ -464,7 +476,8 @@ mod tests {
             d.join("user"),
             [("dev".to_string(), d.join("state"))].into(),
         );
-        // A machine with no state yet reads as empty, and writes nothing.
+        // A machine with no state yet reads as empty, and a read writes
+        // nothing.
         assert!(s.instances_with("dev", Status::Paused).unwrap().is_empty());
         assert!(s.instance_by_ref("dev", "R1").unwrap().is_none());
         assert!(s.history("dev", "i-a").unwrap().is_empty());
@@ -489,7 +502,8 @@ mod tests {
         assert_eq!(s.scan("dev").1.len(), 1);
         fs::remove_file(dev.join("active/i-c.json")).unwrap();
 
-        // Completing moves the file; a paused list never reads `done/`.
+        // Completing an instance moves its file, and a paused list never
+        // reads `done/`.
         a.version = 2;
         a.status = Status::Completed;
         s.put_instance(&a).unwrap();
@@ -505,7 +519,8 @@ mod tests {
         assert!(s.instances_with("dev", Status::Paused).unwrap().is_empty());
         fs::remove_file(dev.join("done/i-x.json")).unwrap();
 
-        // A ref's marker; one left by a failed write does not hold the ref.
+        // A ref's marker. A marker left by a failed write doesn't reserve the
+        // ref.
         assert_eq!(
             fs::read_to_string(dev.join("refs/r1.json")).unwrap(),
             r#"{"R1":"i-a"}"#
@@ -520,8 +535,8 @@ mod tests {
         assert_eq!(s.put_instance(&c), Err(HostError::Conflict));
         assert!(s.instance_by_ref("dev", "nope").unwrap().is_none());
 
-        // A corrupt marker costs a scan, never an error; a write rebuilds it,
-        // and `validate` hears of it.
+        // A corrupt marker costs a scan, never an error. `validate` reports
+        // the corrupt marker, and a write rebuilds it.
         fs::write(dev.join("refs/r9.json"), "{ nope").unwrap();
         assert_eq!(s.unreadable_markers("dev").len(), 1);
         assert_eq!(s.instance_by_ref("dev", "R9").unwrap().unwrap().id, "i-d");
@@ -533,8 +548,8 @@ mod tests {
         assert_eq!(s.instance_by_ref("dev", "R9").unwrap().unwrap().id, "i-d");
         assert_eq!(s.instance_by_ref("dev", "r9").unwrap().unwrap().id, "i-r");
 
-        // Refs that differ only in case share a marker, not an owner; a long
-        // ref gets a short marker name.
+        // Refs that differ only in case share a marker, but not an instance.
+        // A long ref gets a short marker name.
         let long = "x/".repeat(150);
         for (id, r) in [
             ("i-f", "gh-1"),

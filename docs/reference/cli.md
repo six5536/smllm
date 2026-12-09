@@ -51,6 +51,7 @@ smllm reads and writes these files:
 - **Instances**: `.smllm/state/` in the project, which git ignores.
 - **Sessions**: `~/.local/state/smllm/`.
 - **Audits**: `audit/KEY.jsonl` in the folder of the sessions, one for each session, which smllm keeps until you remove it. Each line holds the hash of the reply that the agent was shown, as `sha256:` and the hex of the SHA-256 of the reply's UTF-8 text, not the text itself.
+- **Trusted folders**: `trusted.toml` in the folder of the sessions, which lists each folder trusted by `smllm trust`.
 - **Cache**: `~/.cache/smllm/`, a copy of each load of your machines, which is safe to delete.
 
 <!-- sokf:links -->

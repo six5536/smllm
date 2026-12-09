@@ -1,18 +1,19 @@
 # @six5536/smllm-linux-arm64
 
-This package holds the prebuilt `smllm` binary for linux-arm64 (Linux on arm64). It is an
-internal part of [`@six5536/smllm`](https://www.npmjs.com/package/@six5536/smllm),
-which installs it as an optional dependency on a matching machine. Don't depend
-on this package directly. Install `@six5536/smllm` instead.
+This package contains the prebuilt `smllm` binary for linux-arm64 (Linux on arm64). It is an
+internal part of [`@six5536/smllm`](https://www.npmjs.com/package/@six5536/smllm), which
+installs it as an optional dependency on a matching machine. Don't depend on this package
+directly. Install `@six5536/smllm` instead.
 
-smllm is licensed under the MIT licence. Its source is in the
+smllm is licensed under the Elastic License 2.0. Its source is in the
 [smllm repository](https://github.com/six5536/smllm).
 
 ## Third-party notices
 
-The binary embeds the JSON Schema meta-schemas of draft-07 and draft 2020-12, which json-schema.org
-publishes in the [json-schema-spec repository](https://github.com/json-schema-org/json-schema-spec),
-to check the schema of each JSON param. They are under the BSD 3-Clause licence:
+The binary embeds the JSON Schema meta-schemas of draft-07 and draft 2020-12, to check the schema
+of each JSON param. json-schema.org publishes them in the
+[json-schema-spec repository](https://github.com/json-schema-org/json-schema-spec), under the BSD
+3-Clause licence:
 
 ```text
 Copyright (c) 2022 JSON Schema Specification Authors

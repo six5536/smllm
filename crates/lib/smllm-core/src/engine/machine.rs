@@ -1,21 +1,27 @@
-//! Events fired inside a state machine: its own events and the built-ins
-//! `yield`, `pause`, `unmatched`, `resume` (from a fallback state).
+//! Events fired inside a state machine: the machine's events, and the
+//! built-in events `yield`, `pause`, `unmatched`, `changeDirectory`, and
+//! `resume` (from a fallback state).
 
-use crate::Error;
-use crate::engine::offer::{ParamValue, agent_offers, check_params, for_agent, machine_offers};
-use crate::engine::turn::{Turn, lists};
-use crate::engine::{Location, Reply, idle};
-use crate::host::{HostError, Store};
-use crate::model::{ActionDef, Config, Machine, State};
-use crate::prelude::*;
-use crate::record::{HistoryEntry, Instance, InstanceKey, Status};
-use crate::render::{Block, format_utc, header, quote};
-use crate::utils::join;
+use crate::{
+    Error,
+    engine::{
+        Location, Reply, idle,
+        offer::{ParamValue, agent_offers, check_params, for_agent, machine_offers},
+        turn::{Entry, Turn},
+    },
+    host::{HostError, Store},
+    model::{ActionDef, Config, Machine},
+    prelude::*,
+    record::{HistoryEntry, Instance, InstanceKey, Status},
+    render::{Block, format_utc, header, quote},
+    utils::join,
+};
 
 /// Why the held instance cannot be used.
 pub(crate) enum Gone {
-    /// Its machine is not in the (current) config: reported, never saved, so
-    /// a briefly broken file does not lose the session's place.
+    /// Its machine isn't in the current config. The engine reports it and
+    /// saves nothing, so that a file that is broken for a moment doesn't lose
+    /// the session's place.
     Unconfigured(Box<Reply>),
     /// Another session holds it, or it is no longer active or present (AGT-10).
     Moved(Box<Reply>),
@@ -29,12 +35,12 @@ impl Gone {
     }
 }
 
-/// An event while the held instance is gone. `enter` is idle's event, and
-/// idle is where a gone instance leaves the session: after a move it goes
-/// on from idle (the reply already said the session is idle). With the
-/// machine unconfigured, `pause` and `enter` let go of the instance (its saved
-/// state is untouched) so the session is never stuck; anything else gets
-/// the error reply.
+/// Handle an event while the held instance is gone. `enter` is an event of
+/// idle, and a gone instance leaves the session in idle: after a move,
+/// `enter` fires from idle, because the reply already said that the session
+/// is idle. With the machine unconfigured, `pause` and `enter` release the
+/// instance and leave its saved state unchanged, so that the session is
+/// never stuck. Any other event gets the error reply.
 fn when_gone(
     turn: &mut Turn<'_, '_>,
     gone: Gone,
@@ -60,9 +66,9 @@ fn when_gone(
     }
 }
 
-/// The held instance, or why not. `persist`: drop the session to idle in the
-/// store when it moved (event calls and the stop hook); views never write
-/// (AGT-3).
+/// The held instance, or why the session can't use it. With `persist`,
+/// which event calls and the stop hook set, drop the session to idle in the
+/// store when the instance moved. Views never write (AGT-3).
 pub(crate) fn held<'c>(
     turn: &mut Turn<'c, '_>,
     persist: bool,
@@ -150,7 +156,8 @@ pub(crate) fn moved(turn: &mut Turn<'_, '_>, msg: String) -> Result<Reply, Error
     idle::reply(turn, false, Some(msg))
 }
 
-/// No event: entry block (optionally) + events list (AGT-3).
+/// The reply to a call with no event: the header, the entry prompts when
+/// `entry` is true, and the list of events (AGT-3).
 pub(crate) fn view(turn: &mut Turn<'_, '_>, entry: bool) -> Result<Reply, Error> {
     Ok(match held(turn, false)? {
         Ok((machine, inst)) => view_held(turn, machine, &inst, entry),
@@ -158,7 +165,7 @@ pub(crate) fn view(turn: &mut Turn<'_, '_>, entry: bool) -> Result<Reply, Error>
     })
 }
 
-/// [`view`] of the instance [`held`] returned.
+/// [`view`] of the instance returned by [`held`].
 pub(crate) fn view_held(
     turn: &mut Turn<'_, '_>,
     machine: &Machine,
@@ -166,22 +173,10 @@ pub(crate) fn view_held(
     entry: bool,
 ) -> Reply {
     if entry && let Some(state) = machine.state(&inst.state) {
-        entry_prompts(turn, machine, state);
+        turn.entry_prompts(machine, state);
     }
     missing_state_note(turn, machine, inst);
     block(turn, machine, inst, None, entry, true, None)
-}
-
-/// Gather the state's entry prompts again, shared ones included, without
-/// running its commands.
-pub(crate) fn entry_prompts(turn: &mut Turn<'_, '_>, machine: &Machine, state: &State) {
-    for (_, list) in lists(machine, &state.name, &state.entry, true) {
-        for a in list {
-            if let ActionDef::Prompt(p) = a {
-                turn.prompt(p);
-            }
-        }
-    }
 }
 
 fn missing_state_note(turn: &mut Turn<'_, '_>, machine: &Machine, inst: &Instance) {
@@ -194,7 +189,7 @@ fn missing_state_note(turn: &mut Turn<'_, '_>, machine: &Machine, inst: &Instanc
     }
 }
 
-/// A block opened with the header of where `inst` rests (AGT-1).
+/// A block that opens with the header of the state of `inst` (AGT-1).
 pub(crate) fn open(turn: &Turn<'_, '_>, machine: &Machine, inst: &Instance) -> Block {
     Block::open(&header(
         &turn.session.key,
@@ -207,7 +202,10 @@ pub(crate) fn open(turn: &Turn<'_, '_>, machine: &Machine, inst: &Instance) -> B
 }
 
 // sokf-implements: AGT-1_AC-6
-/// [`open`], then `Arrived by`, `Params`, notes, trace and failures.
+// sokf-implements: AGT-1_AC-7
+// sokf-implements: AGT-2_AC-7
+/// [`open`], then `Arrived by`, `Params`, the notes, the trace, the
+/// failures, and the instance's working directory.
 pub(crate) fn head(
     turn: &Turn<'_, '_>,
     machine: &Machine,
@@ -223,7 +221,7 @@ pub(crate) fn head(
             .params
             .iter()
             .map(|(k, v)| {
-                // A `json` param holds JSON text, which the line shows as
+                // A `json` param contains JSON text, which the line shows as
                 // JSON, not as a quoted string.
                 let json = machine.events.get(&turn.event).is_some_and(|e| {
                     e.params
@@ -242,10 +240,17 @@ pub(crate) fn head(
     b.lines(&turn.notes)
         .lines(&turn.trace)
         .lines(&turn.failures);
+    // An instance has no directory to show when its host binds sessions
+    // without a folder, as a JavaScript host with no files does (AGT-1).
+    let dir = inst.cwd(&turn.session.cwd);
+    if !dir.is_empty() {
+        b.line(&format!("Directory: {dir}"));
+    }
     b
 }
 
-/// Render a machine-state block; `ok` unless there is an `error`.
+/// Render the block of a machine state. The reply is `ok` unless there is
+/// an `error`.
 fn block(
     turn: &mut Turn<'_, '_>,
     machine: &Machine,
@@ -286,7 +291,8 @@ pub(crate) fn location(machine: &Machine, inst: &Instance) -> Location {
     }
 }
 
-/// A rejected call: header, `error:`, events list; nothing changes (AGT-3).
+/// Reject a call: the header, `error:`, and the list of events. Nothing
+/// changes (AGT-3).
 fn reject(
     turn: &mut Turn<'_, '_>,
     machine: &Machine,
@@ -310,7 +316,8 @@ pub(crate) fn fire(
     };
     let state = machine.state(&inst.state);
     let offers = machine_offers(machine, state, &inst);
-    // The host sees every event; the agent's list leaves out the host's own.
+    // The host sees every event. The agent's list leaves out the events that
+    // only the host fires.
     let as_host = turn.as_host;
     let names = || {
         let shown = offers
@@ -369,6 +376,7 @@ pub(crate) fn fire(
             leave_to_idle(turn, machine, inst, &from)
         }
         "unmatched" => unmatched(turn, machine, inst, &from),
+        "changeDirectory" => change_directory(turn, machine, inst, &from),
         "resume" => {
             let back = inst.resume_state.take().unwrap_or_default();
             if machine.state(&back).is_none() {
@@ -381,7 +389,7 @@ pub(crate) fn fire(
                 return reject(turn, machine, &inst, msg);
             }
             turn.exit(machine, &mut inst, &from, Some(&back));
-            turn.enter(machine, &mut inst, &back, Some(&from));
+            turn.enter(machine, &mut inst, &back, Some(&from), Entry::Return);
             turn.settle(machine, &mut inst);
             commit(turn, machine, inst, Some(&from), "resume".to_string())
         }
@@ -391,15 +399,17 @@ pub(crate) fn fire(
                 let msg = format!("no transition of {event} matched in {from}; nothing changed");
                 return reject(turn, machine, &inst, msg);
             };
-            // Only the chosen transition's setRef counts; checked before any
-            // action runs, so a rejected call changes nothing (AGT-3).
+            // Only the chosen transition's `setRef` counts. The check runs
+            // before any action, so that a rejected call changes nothing
+            // (AGT-3).
             if t.actions.contains(&ActionDef::SetRef)
                 && let Err(msg) = check_set_ref(turn, machine, &inst)
             {
                 return reject(turn, machine, &inst, msg);
             }
-            // Leaving a fallback state ends the detour; a transition back
-            // into it keeps its way back (`resume`).
+            // Leaving a fallback state ends the detour. A transition back
+            // into the fallback state keeps the state that `resume` returns
+            // to.
             if machine.state(&inst.state).is_some_and(|s| s.fallback)
                 && t.target.as_deref().is_some_and(|to| to != inst.state)
             {
@@ -418,8 +428,52 @@ pub(crate) fn fire(
     }
 }
 
-/// `setRef` may run once, with a ref no other instance has; setting the ref
-/// the instance already has changes nothing (AGT-10).
+/// `changeDirectory`: move the instance's working directory to the event's
+/// `cwd` param, which the host resolves against the current directory and
+/// admits, without leaving the state, running an action, or counting a
+/// visit (AGT-13).
+// sokf-implements: AGT-13_AC-2
+// sokf-implements: AGT-13_AC-3
+fn change_directory(
+    turn: &mut Turn<'_, '_>,
+    machine: &Machine,
+    mut inst: Instance,
+    from: &str,
+) -> Result<Reply, Error> {
+    // An instance saved by an earlier release has no directory. Its current
+    // directory is the session's folder, as the host admits it, so that a
+    // move to that folder changes nothing.
+    let old = inst.cwd.clone().unwrap_or_else(|| turn.session_dir());
+    let want = turn
+        .params
+        .first()
+        .map(|(_, v)| v.clone())
+        .unwrap_or_default();
+    let new = match turn.admit(&old, &want) {
+        Ok(d) => d,
+        Err(e) => return reject(turn, machine, &inst, e),
+    };
+    if new == old {
+        // The directory stays the same. Only the session is saved, because
+        // the fire cleared its flags `blocked` and `released` (AGT-13, AGT-8).
+        turn.host.store.put_session(&turn.session)?;
+        turn.params.clear();
+        return Ok(block(turn, machine, &inst, None, false, true, None));
+    }
+    turn.notes.push(format!("Moved: {old} → {new}"));
+    inst.cwd = Some(new);
+    inst.version += 1;
+    inst.updated = turn.now;
+    if let Err(r) = save(turn, machine, &mut inst, Some(from), Some(from))? {
+        return Ok(r);
+    }
+    // The reply shows the move, not the param that asked for it.
+    turn.params.clear();
+    Ok(block(turn, machine, &inst, None, false, true, None))
+}
+
+/// Check that `setRef` runs once, with a ref that no other instance has.
+/// Setting the ref that the instance already has changes nothing (AGT-10).
 // sokf-implements: AGT-10_AC-4
 fn check_set_ref(
     turn: &mut Turn<'_, '_>,
@@ -441,7 +495,7 @@ fn check_set_ref(
         }
         None => {}
     }
-    // Another instance has it as its ref, or as its id.
+    // Check whether another instance has the value as its ref or as its id.
     let store = &mut turn.host.store;
     let other = |found: Option<Instance>| found.is_some_and(|i| i.id != inst.id);
     let taken = other(
@@ -462,7 +516,8 @@ fn check_set_ref(
     Ok(())
 }
 
-/// `unmatched`: to the fallback state, or interrupt and go to idle (AGT-7).
+/// `unmatched`: go to the fallback state, or interrupt the instance and go
+/// to idle (AGT-7).
 // sokf-implements: AGT-7_AC-1
 fn unmatched(
     turn: &mut Turn<'_, '_>,
@@ -475,7 +530,7 @@ fn unmatched(
     {
         turn.exit(machine, &mut inst, from, Some(&fb.name));
         inst.resume_state = Some(from.to_string());
-        turn.enter(machine, &mut inst, &fb.name, Some(from));
+        turn.enter(machine, &mut inst, &fb.name, Some(from), Entry::Move);
         turn.settle(machine, &mut inst);
         return commit(
             turn,
@@ -488,7 +543,8 @@ fn unmatched(
     turn.exit(machine, &mut inst, from, None);
     inst.status = Status::Interrupted;
     let key = inst.key();
-    // One interrupted slot: an older one is paused.
+    // A session has one interrupted slot, so an older interrupted instance
+    // is paused.
     if let Some(old) = turn.session.interrupted.replace(key.clone())
         && old != key
         && let Some(mut o) = turn.host.store.instance(&old.machine, &old.id)?
@@ -496,9 +552,13 @@ fn unmatched(
     {
         o.status = Status::Paused;
         o.holder = None;
+        if o.cwd.is_none() {
+            o.cwd = Some(turn.session_dir());
+        }
         o.version += 1;
         o.updated = turn.now;
-        // A conflict means another session changed it meanwhile: leave it.
+        // A conflict means that another session changed the older instance
+        // in the meantime: leave it as it is.
         match turn.host.store.put_instance(&o) {
             Ok(()) => turn
                 .notes
@@ -530,8 +590,8 @@ fn leave_to_idle(
     idle::reply(turn, true, None)
 }
 
-/// Save instance, history and session. `Err(reply)` when another session
-/// wrote first (AGT-10).
+/// Save the instance, its history, and the session. Returns `Err(reply)`
+/// when another session wrote first (AGT-10).
 // sokf-implements: AGT-10_AC-7
 pub(crate) fn save(
     turn: &mut Turn<'_, '_>,
@@ -540,6 +600,11 @@ pub(crate) fn save(
     from: Option<&str>,
     to: Option<&str>,
 ) -> Result<Result<(), Reply>, Error> {
+    // An instance saved by an earlier release has no directory, and gets the
+    // session's folder, where its commands ran (AGT-10).
+    if inst.cwd.is_none() {
+        inst.cwd = Some(turn.session_dir());
+    }
     match turn.host.store.put_instance(inst) {
         Ok(()) => {}
         Err(HostError::Conflict) => {
@@ -577,8 +642,8 @@ pub(crate) fn save(
     Ok(Ok(()))
 }
 
-/// Finish a transition: final state → completed + idle (AGT-5); else the
-/// entry block of where the instance rests.
+/// Finish a transition. In a final state, complete the instance and go to
+/// idle (AGT-5). Otherwise, show the entry block of the instance's state.
 // sokf-implements: AGT-5_AC-5
 pub(crate) fn commit(
     turn: &mut Turn<'_, '_>,

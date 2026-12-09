@@ -105,6 +105,7 @@ $ smllm fire enter --param stateMachine=fix
 session sm-efajqg · fix › WORK · instance i-2q5chp
 Arrived by: enter (new instance)
 Params: stateMachine = "fix"
+Directory: ~/project
 <instructions>
 Change the code until sh test.sh passes, then fire fixed.
 </instructions>
@@ -121,6 +122,7 @@ The param `cause` is required, so smllm refuses `fixed` without it. The agent st
 $ smllm fire --session sm-efajqg fixed
 <smllm>
 session sm-efajqg · fix › WORK · instance i-2q5chp
+Directory: ~/project
 error: fixed needs param cause
 Fire one event: smllm({ session: "sm-efajqg", event, params })
 <events>
@@ -130,6 +132,8 @@ Fire one event: smllm({ session: "sm-efajqg", event, params })
     note (optional): What you are waiting for.
 - pause: Put instance i-2q5chp aside and return to idle.
 - unmatched: The request fits none of these; handle it from idle, then resume.
+- changeDirectory: Move the working directory of instance i-2q5chp.
+    cwd (required): The new directory: absolute, or relative to the current one.
 </events>
 </smllm>
 [exit 1]
@@ -147,6 +151,7 @@ Arrived by: fixed from WORK
 Params: cause = "The greeting was too short."
 Guard: command `sh test.sh` → false (exited 1: greeting.txt doesn't say hello)
 Guard: visits WORK ≥ 2 → false (visits: 1)
+Directory: ~/project
 <instructions>
 Change the code until sh test.sh passes, then fire fixed.
 </instructions>
@@ -170,6 +175,7 @@ Arrived by: fixed from WORK
 Params: cause = "The greeting was too short."
 Guard: command `sh test.sh` → false (exited 1: greeting.txt doesn't say hello)
 Guard: visits WORK ≥ 2 → true (visits: 2)
+Directory: ~/project
 <instructions>
 The test still fails. Ask the user what to try, then fire retry.
 </instructions>
@@ -185,6 +191,7 @@ $ smllm fire --session sm-efajqg retry
 <smllm>
 session sm-efajqg · fix › WORK (visit 3) · instance i-2q5chp
 Arrived by: retry from ASK
+Directory: ~/project
 <instructions>
 Change the code until sh test.sh passes, then fire fixed.
 </instructions>
@@ -208,6 +215,7 @@ session sm-efajqg · fix › DONE · instance i-2q5chp
 Arrived by: fixed from WORK
 Params: cause = "The greeting said hi, not hello."
 Guard: command `sh test.sh` → true
+Directory: ~/project
 <instructions>
 Tell the user the cause of the failure.
 </instructions>
@@ -222,6 +230,7 @@ Fire one event: smllm({ session: "sm-efajqg", event, params })
     stateMachine (required, one of: fix): The state machine to enter.
     ref (optional): The id param that the list of state machines names for the machine: an existing id or ref continues that instance, and a new ref starts one with it. Omit it to start a new instance.
     state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.
+    cwd (optional): The instance's working directory: absolute, or relative to the session's folder. Omit it to start a new instance in the session's folder, or to keep an existing one's directory.
 </events>
 </smllm>
 ```

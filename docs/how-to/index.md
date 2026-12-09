@@ -10,6 +10,7 @@
 - [Show smllm in your status line][sokf:how-to-show-smllm-in-the-status-line] - Add a row to Claude Code's status line that shows the state machine, the state, and the instance of the session.
 - [Take JSON in a param][sokf:how-to-take-json-in-a-param] - Give an event a param that takes a JSON value, such as a plan with a list of steps, and describe its shape with a JSON Schema.
 - [Use your machines in every project][sokf:how-to-use-your-machines-in-every-project] - Keep state machines in your user config, so that every project on your computer can run them.
+- [Run a machine's commands in another folder][sokf:how-to-work-in-another-folder] - Give an instance a working directory, such as a git worktree or a clone of another project, so that its guards and actions run where the agent works, and trust a folder outside the project.
 
 <!-- sokf:links -->
 
@@ -23,3 +24,4 @@
 [sokf:how-to-show-smllm-in-the-status-line]: /docs/how-to/show-smllm-in-the-status-line.md
 [sokf:how-to-take-json-in-a-param]: /docs/how-to/take-json-in-a-param.md
 [sokf:how-to-use-your-machines-in-every-project]: /docs/how-to/use-your-machines-in-every-project.md
+[sokf:how-to-work-in-another-folder]: /docs/how-to/work-in-another-folder.md

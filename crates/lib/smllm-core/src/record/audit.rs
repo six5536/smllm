@@ -1,11 +1,10 @@
-//! One audit entry per call that drives a session, handed to a store that
-//! wants an audit (ENG-11).
+//! One audit entry for each call that drives a session, passed to a store
+//! that keeps an audit (ENG-11).
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::prelude::*;
-use crate::utils::SmallMap;
+use crate::{prelude::*, utils::SmallMap};
 
 /// An audit entry: what one call asked for and how the engine answered.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -15,16 +14,16 @@ use crate::utils::SmallMap;
     serde(rename_all = "camelCase")
 )]
 pub struct AuditEntry {
-    /// When, unix ms.
+    /// When the call was made, as Unix time in milliseconds.
     pub at: u64,
-    /// Session key.
+    /// The session key.
     pub session: String,
     /// Who made the call: `agent`, or `host` for `fire_as_host`.
     pub source: String,
     /// The call: `bind`, `view` (the tool with no event), `menu`, `fire`,
     /// or `stop`.
     pub call: String,
-    /// The event a `fire` named.
+    /// The event given to a `fire`.
     #[cfg_attr(feature = "serde", serde(default))]
     pub event: Option<String>,
     /// The machine of the instance that the call concerns.
@@ -39,19 +38,20 @@ pub struct AuditEntry {
     /// The state where the session is after the call.
     #[cfg_attr(feature = "serde", serde(default))]
     pub to: Option<String>,
-    /// The params as the call gave them, each as its text (a JSON value's
-    /// compact JSON), a repeated name's last value.
+    /// The params as the call gave them, each as its text, which for a JSON
+    /// value is its compact JSON. A repeated name keeps its last value.
     #[cfg_attr(feature = "serde", serde(default))]
     pub params: SmallMap<String>,
-    /// The names of the events that the reply offered.
+    /// The names of the events offered by the reply.
     #[cfg_attr(feature = "serde", serde(default))]
     pub offered: Vec<String>,
-    /// `accepted` or `refused`; for `stop`, `allow`, `block`, or `runaway`.
+    /// `accepted` or `refused`, or for `stop`, `allow`, `block`, or
+    /// `runaway`.
     pub outcome: String,
     /// Why the engine refused the call.
     #[cfg_attr(feature = "serde", serde(default))]
     pub reason: Option<String>,
-    /// Notes, guard results, states passed through, failed actions.
+    /// Notes, states passed through, guard results, and failed actions.
     #[cfg_attr(feature = "serde", serde(default))]
     pub trace: Vec<String>,
     /// The new session's binding, on the call that created the session.
@@ -67,9 +67,9 @@ pub struct AuditEntry {
     serde(rename_all = "camelCase")
 )]
 pub struct AuditBinding {
-    /// The harness (`claude`, `none`).
+    /// The harness, such as `claude` or `none`.
     pub harness: String,
-    /// The harness's own session id, when it has one.
+    /// The harness's session id, when it has one.
     #[cfg_attr(feature = "serde", serde(default))]
     pub host_session: Option<String>,
     /// The working folder.

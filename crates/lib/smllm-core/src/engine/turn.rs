@@ -1,18 +1,22 @@
-//! One engine call's working state, and the transition machinery: guards,
-//! exit → actions → entry, `always` chains, visits (AGT-3, DEC, ACT).
+//! The working state of one engine call, and the code that takes
+//! transitions, with their guards, `always` chains, and visits. An external
+//! transition runs the exit lists, then its actions, then the entry lists
+//! (AGT-3, DEC, ACT).
 
-use crate::engine::Offer;
-use crate::host::{Call, Host};
-use crate::model::{ActionDef, Config, GuardDef, Machine, Position, Prompt, Transition, Value};
-use crate::prelude::*;
-use crate::record::{Instance, InstanceKey, Session};
-use crate::render::Block;
-use crate::utils::{SmallMap, join_with};
+use crate::{
+    engine::Offer,
+    host::{Call, Host},
+    model::{ActionDef, Config, GuardDef, Machine, Position, Prompt, State, Transition, Value},
+    prelude::*,
+    record::{Instance, InstanceKey, Session},
+    render::Block,
+    utils::{SmallMap, join_with},
+};
 
-/// Longest `always` chain before the engine gives up (AGT-5).
+/// The longest `always` chain before the engine stops it (AGT-5).
 pub(crate) const ALWAYS_CAP: usize = 32;
 
-/// Working state for one call.
+/// The working state of one call.
 pub(crate) struct Turn<'a, 'h> {
     pub config: &'a Config,
     pub host: &'a mut Host<'h>,
@@ -22,39 +26,42 @@ pub(crate) struct Turn<'a, 'h> {
     pub event: String,
     /// Its checked params.
     pub params: Vec<(String, String)>,
-    /// Header lines after the header (takeover, reopen, …).
+    /// The lines after the header, such as a takeover or a reopen.
     pub notes: Vec<String>,
-    /// Guard results and pass-throughs (AGT-1).
+    /// Guard results (AGT-1).
     pub trace: Vec<String>,
-    /// `always` states passed through.
+    /// The `always` states passed through.
     pub passed: Vec<String>,
-    /// Failed actions (AGT-6).
+    /// The failed actions (AGT-6).
     pub failures: Vec<String>,
-    /// Prompt text gathered in order (AGT-6).
+    /// The prompt text, gathered in order (AGT-6).
     pub prompts: Vec<String>,
-    /// A keyless `enter` made the session: it is saved only if the call is
-    /// accepted, so a rejection must not show its key (AGT-3).
+    /// True when a keyless `enter` made the session. The session is saved
+    /// only if the call is accepted, so a rejection must not show its key
+    /// (AGT-3).
     pub unsaved: bool,
-    /// The host fires the event, through `fire_as_host` (ENG-6).
+    /// True when the host fires the event, through `fire_as_host` (ENG-6).
     pub as_host: bool,
-    /// The engine runs under a harness, so no host fires events (ENG-6).
+    /// True when the engine runs under a harness, so that no host fires
+    /// events (ENG-6).
     pub under_harness: bool,
-    /// The store wants an audit entry of this call (ENG-11): only then are
-    /// `held`, `before`, `offered` and `logged` kept.
+    /// True when the store keeps an audit entry of this call (ENG-11). Only
+    /// then does the turn keep `held`, `before`, `offered`, and `logged`.
     pub audit: bool,
-    /// The instance the session held when the call began.
+    /// The instance held by the session when the call began.
     pub held: Option<InstanceKey>,
-    /// Its state then, once read.
+    /// That instance's state when the call began, after the engine reads it.
     pub before: Option<String>,
-    /// The names of the events the reply offers.
+    /// The names of the events offered by the reply.
     pub offered: Vec<String>,
-    /// The trace of the history entry the call wrote.
+    /// The trace of the history entry written by the call.
     pub logged: Option<Vec<String>>,
     /// The error line of the reply: why the call was refused.
     pub refusal: Option<String>,
 }
 
-/// `issueId` → `ISSUE_ID`.
+/// The name of a param in the environment, such as `ISSUE_ID` for
+/// `issueId`.
 pub(crate) fn env_name(name: &str) -> String {
     let mut out = String::new();
     let mut prev_lower = false;
@@ -72,10 +79,23 @@ pub(crate) fn env_name(name: &str) -> String {
     out
 }
 
+/// How an instance enters a state (`AGT-5`).
+#[derive(Clone, Copy)]
+pub(crate) enum Entry {
+    /// The instance moves into the state: through a transition, `unmatched`
+    /// into the fallback state, or an `enter` that starts the instance or
+    /// gives `state`. The engine counts a visit and runs every entry action.
+    Move,
+    /// The instance returns to its saved state: through `resume`, or an
+    /// `enter` that continues it or takes it over there. The instance keeps
+    /// its visits, and the engine shows only the prompts of the entry actions.
+    Return,
+}
+
 /// Where an action list comes from, for failure messages.
 pub(crate) struct ListLabel<'s> {
     pub what: &'s str,
-    /// State for `SMLLM_STATE`.
+    /// The state for `SMLLM_STATE`.
     pub state: &'s str,
     pub from: Option<&'s str>,
     pub to: Option<&'s str>,
@@ -113,8 +133,8 @@ impl<'a, 'h> Turn<'a, 'h> {
         }
     }
 
-    /// Notes, the states passed through, guard results and failures: the
-    /// trace of a history or audit entry (AGT-1).
+    /// The notes, the states passed through, the guard results, and the
+    /// failures: the trace of a history or audit entry (AGT-1).
     pub(crate) fn trace_lines(&self) -> Vec<String> {
         let mut trace = self.notes.clone();
         for p in &self.passed {
@@ -125,7 +145,8 @@ impl<'a, 'h> Turn<'a, 'h> {
         trace
     }
 
-    /// The events list of `offers` on `b`, its names kept for the audit.
+    /// Write the list of `offers` to `b`, and keep their names for the
+    /// audit.
     pub(crate) fn events(&mut self, b: &mut Block, key: &str, offers: &[Offer]) {
         if self.audit {
             for o in offers {
@@ -133,6 +154,28 @@ impl<'a, 'h> Turn<'a, 'h> {
             }
         }
         b.events(key, offers);
+    }
+
+    /// `dir`, resolved against `base`, as the host admits it, or the host's
+    /// reason for a refusal. For a host without [`Directories`], `dir` as
+    /// given (ENG-4).
+    ///
+    /// [`Directories`]: crate::host::Directories
+    // sokf-implements: ENG-4_AC-6
+    // sokf-implements: ENG-4_AC-7
+    pub(crate) fn admit(&self, base: &str, dir: &str) -> Result<String, String> {
+        match self.host.dirs {
+            Some(d) => d.admit(&self.session, base, dir),
+            None => Ok(dir.to_string()),
+        }
+    }
+
+    /// The session's working folder as the host admits it, or as it is
+    /// when the host refuses it, for an instance saved by an earlier release
+    /// without a directory (AGT-10).
+    pub(crate) fn session_dir(&self) -> String {
+        let base = &self.session.cwd;
+        self.admit(base, base).unwrap_or_else(|_| base.clone())
     }
 
     /// The command environment (ENG-4, CLI-11).
@@ -167,7 +210,7 @@ impl<'a, 'h> Turn<'a, 'h> {
         env
     }
 
-    /// Evaluate a guard, recording the result in the trace (CLI-11, AGT-1).
+    /// Evaluate a guard, and record the result in the trace (CLI-11, AGT-1).
     fn guard(&mut self, inst: &Instance, state: &str, guard: &GuardDef) -> bool {
         match guard {
             GuardDef::Visits { state: s, at_least } => {
@@ -185,7 +228,7 @@ impl<'a, 'h> Turn<'a, 'h> {
                     kind,
                     params,
                     env: &env,
-                    cwd: &self.session.cwd,
+                    cwd: inst.cwd(&self.session.cwd),
                 });
                 let mut line = format!("Guard: {} → {}", describe(kind, params), out.ok);
                 if !out.detail.is_empty() {
@@ -218,8 +261,8 @@ impl<'a, 'h> Turn<'a, 'h> {
         None
     }
 
-    /// Run one action list: commands now, prompts gathered; a failed command
-    /// skips the rest of the list's commands (AGT-6, AGT-6).
+    /// Run one action list: run its commands now, and gather its prompts. A
+    /// failed command skips the rest of the list's commands (AGT-6).
     // sokf-implements: AGT-6_AC-3
     // sokf-implements: AGT-6_AC-4
     pub(crate) fn run(&mut self, inst: &mut Instance, list: &[ActionDef], label: &ListLabel<'_>) {
@@ -248,7 +291,7 @@ impl<'a, 'h> Turn<'a, 'h> {
                         kind,
                         params,
                         env: &env,
-                        cwd: &self.session.cwd,
+                        cwd: inst.cwd(&self.session.cwd),
                     });
                     if !out.ok {
                         failed = true;
@@ -276,9 +319,12 @@ impl<'a, 'h> Turn<'a, 'h> {
         }
     }
 
-    /// Enter `name`: count the visit, then shared-before, own, shared-after
-    /// `entry` (AGT-5, AGT-6).
+    /// Enter `name`. A move counts the visit, then runs the `entry` lists:
+    /// the shared lists before, the state's list, and the shared lists
+    /// after. A return keeps the visits, and gathers only the prompts of the
+    /// same lists, in the same order (`AGT-5`, `AGT-6`).
     // sokf-implements: AGT-5_AC-4
+    // sokf-implements: AGT-5_AC-6
     // sokf-implements: AGT-6_AC-5
     pub(crate) fn enter(
         &mut self,
@@ -286,14 +332,45 @@ impl<'a, 'h> Turn<'a, 'h> {
         inst: &mut Instance,
         name: &str,
         from: Option<&str>,
+        entry: Entry,
     ) {
         inst.state = name.to_string();
-        let n = inst.visits(name) + 1;
-        inst.visits.insert(name, n);
-        self.run_lists(machine, inst, name, true, from, Some(name));
+        // A saved state that the machine has since made final is entered
+        // as a move, so that its entry actions run before the instance
+        // completes (AGT-5_AC-5).
+        let state = machine.state(name);
+        let entry = match entry {
+            Entry::Return if state.is_some_and(|s| s.is_final) => Entry::Move,
+            e => e,
+        };
+        match entry {
+            Entry::Move => {
+                let n = inst.visits(name) + 1;
+                inst.visits.insert(name, n);
+                self.run_lists(machine, inst, name, true, from, Some(name));
+            }
+            Entry::Return => {
+                if let Some(state) = state {
+                    self.entry_prompts(machine, state);
+                }
+            }
+        }
     }
 
-    /// Leave `name`: shared-before, own, shared-after `exit`.
+    /// Gather the state's entry prompts again, shared ones included, without
+    /// running its other actions.
+    pub(crate) fn entry_prompts(&mut self, machine: &Machine, state: &State) {
+        for (_, list) in lists(machine, &state.name, &state.entry, true) {
+            for a in list {
+                if let ActionDef::Prompt(p) = a {
+                    self.prompt(p);
+                }
+            }
+        }
+    }
+
+    /// Leave `name`: run the `exit` lists: the shared lists before, the
+    /// state's list, and the shared lists after.
     pub(crate) fn exit(
         &mut self,
         machine: &Machine,
@@ -332,9 +409,10 @@ impl<'a, 'h> Turn<'a, 'h> {
         }
     }
 
-    /// Take a picked transition from `source` (AGT-6): external ones run
-    /// exit → actions → entry; targetless and non-`reenter` self transitions
-    /// only their actions (AGT-5).
+    /// Take a picked transition from `source` (AGT-6). An external
+    /// transition runs the exit lists, its actions, and the entry lists. A
+    /// transition without a target, or a self transition without `reenter`,
+    /// runs only its actions (AGT-5).
     // sokf-implements: AGT-6_AC-2
     // sokf-implements: AGT-5_AC-1
     pub(crate) fn take(
@@ -363,10 +441,11 @@ impl<'a, 'h> Turn<'a, 'h> {
         let target = target.unwrap_or(source);
         self.exit(machine, inst, source, Some(target));
         self.run(inst, &t.actions, &label(&what));
-        self.enter(machine, inst, target, Some(source));
+        self.enter(machine, inst, target, Some(source), Entry::Move);
     }
 
-    /// Leave eventless states until one without `always` (AGT-5).
+    /// Leave eventless states until the instance is in a state without
+    /// `always` (AGT-5).
     // sokf-implements: AGT-5_AC-3
     pub(crate) fn settle(&mut self, machine: &Machine, inst: &mut Instance) {
         for _ in 0..ALWAYS_CAP {
@@ -392,7 +471,8 @@ impl<'a, 'h> Turn<'a, 'h> {
     }
 }
 
-/// Shared-before lists, the state's own, shared-after, each labelled.
+/// The shared lists before, the state's list, and the shared lists after,
+/// each with its label.
 pub(crate) fn lists<'m>(
     machine: &'m Machine,
     state: &str,
@@ -417,7 +497,8 @@ pub(crate) fn lists<'m>(
     out
 }
 
-/// `command "cargo test"` for the trace.
+/// A host call as the trace shows it, such as `` command `cargo test` `` or
+/// `command [cargo test]`.
 fn describe(kind: &str, params: &SmallMap<Value>) -> String {
     match params.get("run") {
         Some(Value::Str(s)) => format!("{kind} `{s}`"),

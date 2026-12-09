@@ -3,8 +3,10 @@
 
 use smllm_core::model::Config;
 
-use crate::finding::Findings;
-use crate::load::{ConfigFile, Mode, Origin, load_configs, load_machine};
+use crate::{
+    finding::Findings,
+    load::{ConfigFile, Mode, Origin, load_configs, load_machine},
+};
 
 /// Compile a `config.toml` (every machine it lists) or one machine file.
 // sokf-implements: FMT-8_AC-1

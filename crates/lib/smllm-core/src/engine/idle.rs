@@ -1,24 +1,31 @@
-//! Idle: smllm's own state outside every machine. Its entry block is the idle
-//! list; its events are `enter`, `resume` and `listPaused` (IDLE, INST).
+//! Idle: the state of smllm outside every machine. Its entry block is the
+//! idle list, and its events are `enter`, `resume`, and `listPaused` (IDLE,
+//! INST).
 
-use crate::Error;
-use crate::engine::machine::{self, commit, owned, takeover_note};
-use crate::engine::offer::{ParamValue, check_value, idle_offers, startable, text_params};
-use crate::engine::turn::Turn;
-use crate::engine::{Location, Reply, api::random_id};
-use crate::host::newest_first;
-use crate::model::{ActionDef, Machine};
-use crate::prelude::*;
-use crate::record::{Instance, Status};
-use crate::render::{Block, idle_header};
-use crate::utils::SmallMap;
-use crate::utils::join;
+use crate::{
+    Error,
+    engine::{
+        Location, Reply,
+        api::random_id,
+        machine::{self, commit, owned, takeover_note},
+        offer::{ParamValue, check_value, idle_offers, startable, text_params},
+        turn::{Entry, Turn},
+    },
+    host::newest_first,
+    model::{ActionDef, Machine},
+    prelude::*,
+    record::{Instance, Status},
+    render::{Block, idle_header},
+    utils::{SmallMap, join},
+};
 
-/// Paused instances the idle list shows; `listPaused` shows them all (AGT-9).
+/// The number of paused instances that the idle list shows. `listPaused`
+/// shows them all (AGT-9).
 pub(crate) const IDLE_PAUSED: usize = 10;
 
-/// The idle list (AGT-9): header, notes, `error:`, idle instructions, state
-/// machines, interrupted and paused instances, events.
+/// The idle list (AGT-9): the header, the notes, `error:`, idle's
+/// instructions, the state machines, the interrupted and paused instances,
+/// and the events.
 // sokf-implements: AGT-9_AC-1
 pub(crate) fn reply(
     turn: &mut Turn<'_, '_>,
@@ -41,7 +48,8 @@ pub(crate) fn reply(
     })
 }
 
-/// A final state was entered: its block, then the idle list (AGT-5).
+/// The reply after an instance enters a final state: the state's block,
+/// then the idle list (AGT-5).
 pub(crate) fn after_final(
     turn: &mut Turn<'_, '_>,
     machine: &Machine,
@@ -82,8 +90,8 @@ fn list(
         b.line(&format!("error: {e}"));
     }
     turn.refusal = error;
-    // Prompts gathered so far (a paused or interrupted state's exit prompts)
-    // come first, then idle's own.
+    // The prompts gathered so far, such as the exit prompts of a paused or
+    // interrupted state, come first, then idle's prompts.
     for a in &turn.config.idle {
         if let ActionDef::Prompt(p) = a {
             turn.prompt(p);
@@ -145,7 +153,8 @@ fn list(
             i.state
         ));
     }
-    // The newest few of each machine, merged: never every paused instance.
+    // The newest paused instances of each machine, merged and cut to
+    // `IDLE_PAUSED`: never every paused instance.
     let (paused, total) = paused(turn, Some(IDLE_PAUSED))?;
     paused_lines(b, &paused);
     if total > paused.len() {
@@ -167,8 +176,9 @@ fn list(
 /// Paused instances with their machines, in the idle list's order.
 type Paused<'c> = Vec<(&'c Machine, Instance)>;
 
-/// The paused instances of the configured machines, newest first (ties by
-/// machine, then label), at most `limit` of them; and how many there are.
+/// The paused instances of the configured machines, newest first, with ties
+/// ordered by machine, then by label, and at most `limit` of them. Also
+/// returns how many there are.
 // sokf-implements: AGT-9_AC-2
 fn paused<'c>(turn: &mut Turn<'c, '_>, limit: Option<usize>) -> Result<(Paused<'c>, usize), Error> {
     let mut all = Vec::new();
@@ -235,7 +245,7 @@ fn list_paused(turn: &mut Turn<'_, '_>) -> Result<Reply, Error> {
     })
 }
 
-/// Fire `enter`, `resume` or `listPaused` in idle.
+/// Fire `enter`, `resume`, or `listPaused` in idle.
 pub(crate) fn fire(
     turn: &mut Turn<'_, '_>,
     params: &[(String, ParamValue)],
@@ -285,7 +295,8 @@ pub(crate) fn fire(
     }
 }
 
-/// Whether the idle list is cut short, so `listPaused` is offered.
+/// Whether the idle list is cut short, in which case `listPaused` is
+/// offered.
 fn more_paused(turn: &mut Turn<'_, '_>) -> Result<bool, Error> {
     let mut total = 0;
     for m in &turn.config.machines {
@@ -294,7 +305,7 @@ fn more_paused(turn: &mut Turn<'_, '_>) -> Result<bool, Error> {
     Ok(total > IDLE_PAUSED)
 }
 
-/// How `enter` reaches its state.
+/// How `enter` arrives at its state.
 enum Arrival {
     New,
     Saved,
@@ -339,8 +350,9 @@ fn enter(turn: &mut Turn<'_, '_>, params: &[(String, String)]) -> Result<Reply, 
     }
     let ref_param = machine.instance.ref_param.as_str();
     for (i, (k, _)) in params.iter().enumerate() {
-        // One value per param: a repeat would reach the command environment
-        // unchecked by the ref pattern (CLI-13).
+        // Accept one value for each param, because a repeated param would
+        // pass to the command environment without the ref pattern's check
+        // (CLI-13).
         if params[..i].iter().any(|(p, _)| p == k) {
             return reply(
                 turn,
@@ -348,9 +360,9 @@ fn enter(turn: &mut Turn<'_, '_>, params: &[(String, String)]) -> Result<Reply, 
                 Some(format!("enter got param {k} more than once")),
             );
         }
-        if k != "stateMachine" && k != "state" && k != ref_param {
+        if k != "stateMachine" && k != "state" && k != "cwd" && k != ref_param {
             let msg = format!(
-                "enter has no param {k} for {} (params: stateMachine, {ref_param}, state)",
+                "enter has no param {k} for {} (params: stateMachine, {ref_param}, state, cwd)",
                 machine.id
             );
             return reply(turn, false, Some(msg));
@@ -446,6 +458,32 @@ fn enter(turn: &mut Turn<'_, '_>, params: &[(String, String)]) -> Result<Reply, 
         }
     };
 
+    // Before anything is written, the host admits the directory of every
+    // `enter`: the `cwd` param, or else the instance's own directory, which
+    // the calling session might not trust, or else the session's folder
+    // (AGT-11, ENG-4).
+    // sokf-implements: AGT-11_AC-6
+    // sokf-implements: AGT-11_AC-7
+    // sokf-implements: AGT-11_AC-8
+    let cwd = get("cwd");
+    let base = turn.session.cwd.clone();
+    let want = cwd.clone().or_else(|| inst.cwd.clone());
+    let dir = match turn.admit(&base, want.as_deref().unwrap_or(&base)) {
+        Ok(d) => d,
+        Err(e) if cwd.is_none() && matches!(arrival, Arrival::New) => {
+            let msg = format!("{e}; fire enter with cwd to choose its directory");
+            return reply(turn, false, Some(msg));
+        }
+        Err(e) if cwd.is_none() => {
+            let msg = format!("{e}; fire enter with cwd to move {kind} {}", inst.label());
+            return reply(turn, false, Some(msg));
+        }
+        Err(e) => return reply(turn, false, Some(e)),
+    };
+    if let Some(old) = inst.cwd.as_ref().filter(|old| **old != dir) {
+        turn.notes.push(format!("Moved: {old} → {dir}"));
+    }
+    inst.cwd = Some(dir);
     if let Some(h) = inst.holder.clone()
         && h != turn.session.key
         && matches!(inst.status, Status::Active | Status::Interrupted)
@@ -469,11 +507,18 @@ fn enter(turn: &mut Turn<'_, '_>, params: &[(String, String)]) -> Result<Reply, 
         ),
     };
     turn.params = params.to_vec();
-    start(turn, machine, &mut inst, &target, from.as_deref());
+    // Only an `enter` that continues an instance at its saved state, a
+    // takeover included, enters the state as a return (AGT-5).
+    let entry = match arrival {
+        Arrival::Saved => Entry::Return,
+        _ => Entry::Move,
+    };
+    start(turn, machine, &mut inst, &target, from.as_deref(), entry);
     commit(turn, machine, inst, from.as_deref(), arrived)
 }
 
-/// Make `inst` active in this session and enter `target` (AGT-6).
+/// Make `inst` active in this session and enter `target` as `entry` says
+/// (`AGT-5`, `AGT-6`).
 // sokf-implements: AGT-6_AC-6
 fn start(
     turn: &mut Turn<'_, '_>,
@@ -481,6 +526,7 @@ fn start(
     inst: &mut Instance,
     target: &str,
     from: Option<&str>,
+    entry: Entry,
 ) {
     let key = inst.key();
     if turn.session.interrupted.as_ref() == Some(&key) {
@@ -488,12 +534,13 @@ fn start(
     }
     inst.status = Status::Active;
     inst.holder = Some(turn.session.key.clone());
-    // Entering the fallback state keeps its way back (AGT-7).
+    // Entering the fallback state keeps the state that `resume` returns to
+    // (AGT-7).
     if !machine.state(target).is_some_and(|s| s.fallback) {
         inst.resume_state = None;
     }
     turn.session.holding = Some(key);
-    turn.enter(machine, inst, target, from);
+    turn.enter(machine, inst, target, from, entry);
     turn.settle(machine, inst);
 }
 
@@ -515,7 +562,7 @@ fn entry_point(machine: &Machine, state: &str) -> Result<(), String> {
     }
 }
 
-/// An instance by generated id or ref (AGT-10).
+/// The instance with a generated id or a ref of `value` (AGT-10).
 // sokf-implements: AGT-10_AC-5
 fn find(
     turn: &mut Turn<'_, '_>,
@@ -552,6 +599,7 @@ fn new_instance(
         version: 0,
         visits: SmallMap::new(),
         resume_state: None,
+        cwd: None,
         created: turn.now,
         updated: turn.now,
     })
@@ -564,8 +612,8 @@ fn resume(turn: &mut Turn<'_, '_>) -> Result<Reply, Error> {
     let inst = turn.host.store.instance(&key.machine, &key.id)?;
     let (machine, mut inst) = match (machine, inst) {
         (Some(m), Some(i)) if i.held_by(&turn.session.key, Status::Interrupted) => (m, i),
-        // A briefly invalid machine file must not lose the interrupted
-        // instance: report, change nothing.
+        // A machine file that is invalid for a moment must not lose the
+        // interrupted instance: report the error, and change nothing.
         (None, Some(i)) if i.held_by(&turn.session.key, Status::Interrupted) => {
             let msg = format!(
                 "state machine {} is not configured (its file might have errors); fix the config, then resume",
@@ -605,8 +653,31 @@ fn resume(turn: &mut Turn<'_, '_>) -> Result<Reply, Error> {
         );
         return reply(turn, false, Some(msg));
     }
+    // No other session can hold an interrupted instance, but the host's
+    // trust can change between the interrupt and the resume, so the host
+    // admits the directory again (AGT-11).
+    let base = turn.session.cwd.clone();
+    match turn.admit(&base, inst.cwd(&base)) {
+        Ok(d) => inst.cwd = Some(d),
+        Err(e) => {
+            let msg = format!(
+                "{e}; fire enter with stateMachine {}, {} {}, and cwd to move it",
+                machine.id,
+                machine.instance.ref_param,
+                inst.label()
+            );
+            return reply(turn, false, Some(msg));
+        }
+    }
     let target = inst.state.clone();
-    start(turn, machine, &mut inst, &target, Some(&target));
+    start(
+        turn,
+        machine,
+        &mut inst,
+        &target,
+        Some(&target),
+        Entry::Return,
+    );
     commit(turn, machine, inst, Some(&target), "resume".to_string())
 }
 

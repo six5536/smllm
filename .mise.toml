@@ -1,31 +1,77 @@
+# The tools and tasks that only smllm has. The packs supply every other tool
+# and task, in `.config/mise/conf.d/`.
+
 [tools]
-node = "26"
+# The WebAssembly build of smllm-core uses wasm-bindgen-cli. Its version must
+# match the version of the wasm-bindgen crate in Cargo.lock.
+"cargo:wasm-bindgen-cli" = { version = "0.2.129", os = ["linux", "macos"] }
+# mdBook builds the documentation site from docs/.
+"cargo:mdbook" = { version = "0.5.4", os = ["linux", "macos"] }
 
-python = '3.14'
-# 1.98 is the project toolchain; nightly is used only by the coverage
-# subcommand (cargo +nightly llvm-cov), which needs `coverage(off)` markers.
-# The wasm build uses its own dated nightly, which `npm run build:wasm`
-# installs (scripts/build-wasm.mjs NIGHTLY).
-rust = ['1.98', 'nightly']
-zig = "0.16.0"
-cargo-binstall = "1.24.0"
+# Adds the WebAssembly target to the toolchain of rust-toolchain.toml, because
+# mise installs none of that file's targets. scripts/build-wasm.mjs installs the
+# nightly toolchain used by its build.
+[tasks."setup:dev:wasm"]
+hide = true
+run = "rustup target add wasm32-unknown-unknown"
 
-"npm:@anthropic-ai/claude-code" = { version = "latest", npm_args = "--ignore-scripts=false" }
-"github:rtk-ai/rtk" = "0.50.0"
+[tasks."build:wasm"]
+description = "Build the WebAssembly package in packages/smllm-wasm"
+run = "node scripts/build-wasm.mjs"
 
-"cargo:cargo-zigbuild" = "0.23.4"
-"cargo:cargo-nextest" = "0.9.146"
-"cargo:cargo-llvm-cov" = "0.9.1"
-# Must match the wasm-bindgen crate version in Cargo.lock (npm run build:wasm).
-"cargo:wasm-bindgen-cli" = "0.2.129"
-gh = "latest"
-# Writes the release notes from the commit subjects (cliff.toml). Matches the
-# version that the release and export workflows install.
-git-cliff = "2.14.2"
-# Builds the documentation site from docs/ (scripts/docs-build.mjs, book.toml).
-# Matches the version that the mirror's publish workflow installs.
-"cargo:mdbook" = "0.5.4"
-# The knowledge store's validator (knowledge/, .sokf/config.toml). sokf is the
-# maintainer's own package, younger than mise's minimum package age, so this entry
-# alone approves it.
-"npm:@six5536/sokf" = { version = "0.1.3", allow_low_downloads = true }
+# Type-checks the TypeScript example against the package's declarations, and
+# runs it with the Node.js host.
+[tasks."test:example"]
+description = "Type-check and run the TypeScript example of the WebAssembly package"
+depends = ["build:wasm"]
+run = ["tsc -p examples/wasm", "node examples/wasm/node.ts"]
+
+# The site links each file outside it to GitHub at the tag in DOCS_TAG, or at
+# main when DOCS_TAG is empty or unset.
+[tasks."docs:build"]
+description = "Build the documentation site into target/docs/html"
+run = ['node scripts/docs-build.mjs --tag "${DOCS_TAG:-main}"', "mdbook build"]
+
+# Checks that the site builds, and that each link of a page leads to a file.
+[tasks."release:check:docs"]
+hide = true
+run = [{ task = "docs:build" }]
+
+# Builds and publishes the WebAssembly package. The release build doesn't build
+# the package, because the publish of the GitHub release makes a platform's
+# archive from each folder of dist/.
+[tasks."publish:wasm"]
+hide = true
+run = ["npm install --no-audit --no-fund", { task = "build:wasm" }, "node scripts/wasm-publish.mts"]
+
+# Runs the smoke test of the smllm binary after the launcher's smoke test,
+# which builds the binary for the host if no release build has staged one.
+[tasks."test:smoke:smllm"]
+hide = true
+depends = ["test:smoke:launcher"]
+run = "node scripts/release-smoke.mjs"
+
+# Writes the man page and the shell completions to `dist/share`, which
+# `github-publish.mts` adds to each archive.
+[tasks."build:release:ubuntu:share"]
+hide = true
+run = """
+cargo build --release --locked -p smllm
+mkdir -p dist/share
+./target/release/smllm man > dist/share/smllm.1
+for shell in bash zsh fish powershell elvish; do
+  ./target/release/smllm completions "$shell" > "dist/share/smllm.$shell"
+done
+"""
+
+# Lists and sets the version of the Claude Code plugin, which the release sets
+# together with every other version.
+# sokf-tests: PLUG_P-1
+[tasks."version:list:plugin"]
+hide = true
+run = "node scripts/plugin-version.mts list"
+
+[tasks."version:set:plugin"]
+hide = true
+usage = 'arg "<version>"'
+run = 'node scripts/plugin-version.mts set "${usage_version?}"'

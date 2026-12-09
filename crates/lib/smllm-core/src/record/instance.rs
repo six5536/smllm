@@ -3,10 +3,10 @@
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::prelude::*;
-use crate::utils::SmallMap;
+use crate::{prelude::*, utils::SmallMap};
 
-/// Machine id + instance id: how sessions point at instances.
+/// A machine id and an instance id, by which a session refers to an
+/// instance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(
     feature = "serde",
@@ -14,13 +14,13 @@ use crate::utils::SmallMap;
     serde(rename_all = "camelCase")
 )]
 pub struct InstanceKey {
-    /// State machine id.
+    /// The state machine's id.
     pub machine: String,
-    /// Generated instance id.
+    /// The generated instance id.
     pub id: String,
 }
 
-/// Instance status (AGT-10).
+/// An instance's status (AGT-10).
 // sokf-implements: AGT-10_AC-2
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(
@@ -31,16 +31,16 @@ pub struct InstanceKey {
 pub enum Status {
     /// Held by a session.
     Active,
-    /// Put aside by `unmatched`; `resume` returns.
+    /// Put aside by `unmatched`, until `resume` returns to it.
     Interrupted,
     /// Put aside by `pause`.
     Paused,
-    /// Reached a final state; kept (AGT-10).
+    /// Reached a final state, and kept (AGT-10).
     Completed,
 }
 
 impl Status {
-    /// Lower-case name, as in text and JSON.
+    /// The name in lower case, as text and JSON write it.
     pub fn as_str(self) -> &'static str {
         match self {
             Status::Active => "active",
@@ -60,36 +60,41 @@ impl Status {
     serde(rename_all = "camelCase")
 )]
 pub struct Instance {
-    /// Generated id, permanent (AGT-10).
+    /// The generated id, which never changes (AGT-10).
     pub id: String,
-    /// State machine id.
+    /// The state machine's id.
     pub machine: String,
-    /// External ref, set once (AGT-10).
+    /// The external ref, set once (AGT-10).
     #[cfg_attr(feature = "serde", serde(default, rename = "ref"))]
     pub r#ref: Option<String>,
-    /// Current (or saved) state.
+    /// The current or saved state.
     pub state: String,
-    /// Status.
+    /// The status.
     pub status: Status,
-    /// Holding session key.
+    /// The key of the session that holds the instance.
     #[cfg_attr(feature = "serde", serde(default))]
     pub holder: Option<String>,
-    /// Bumped on every write (AGT-10).
+    /// The version, incremented on every write (AGT-10).
     pub version: u64,
-    /// Entries per state (AGT-5).
+    /// The number of entries into each state (AGT-5).
     #[cfg_attr(feature = "serde", serde(default))]
     pub visits: SmallMap<u32>,
-    /// The state `unmatched` left for the fallback state (AGT-7).
+    /// The state that `unmatched` left for the fallback state (AGT-7).
     #[cfg_attr(feature = "serde", serde(default))]
     pub resume_state: Option<String>,
-    /// Created, unix ms.
+    /// The working directory, where the instance's commands run, as the host
+    /// admitted it. An instance saved by an earlier release has none, and
+    /// takes the holding session's folder at its next write (AGT-10).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub cwd: Option<String>,
+    /// When the instance was created, as Unix time in milliseconds.
     pub created: u64,
-    /// Last change, unix ms.
+    /// When the instance last changed, as Unix time in milliseconds.
     pub updated: u64,
 }
 
 impl Instance {
-    /// The key sessions use to point here.
+    /// The key by which sessions refer to the instance.
     pub fn key(&self) -> InstanceKey {
         InstanceKey {
             machine: self.machine.clone(),
@@ -97,17 +102,25 @@ impl Instance {
         }
     }
 
-    /// What the agent sees as the id param: the ref once set, else the id (AGT-10).
+    /// What the agent sees as the id param: the ref if it is set, otherwise
+    /// the id (AGT-10).
     pub fn label(&self) -> &str {
         self.r#ref.as_deref().unwrap_or(&self.id)
     }
 
-    /// Whether `session` holds it with `status`.
+    /// Whether `session` holds the instance with `status`.
     pub fn held_by(&self, session: &str, status: Status) -> bool {
         self.status == status && self.holder.as_deref() == Some(session)
     }
 
-    /// Entries of `state` so far.
+    /// Where the instance's commands run: its working directory, or
+    /// `session_cwd` for an instance without one (AGT-10).
+    // sokf-implements: AGT-10_AC-9
+    pub fn cwd<'a>(&'a self, session_cwd: &'a str) -> &'a str {
+        self.cwd.as_deref().unwrap_or(session_cwd)
+    }
+
+    /// The number of entries into `state` so far.
     pub fn visits(&self, state: &str) -> u32 {
         self.visits.get(state).copied().unwrap_or(0)
     }

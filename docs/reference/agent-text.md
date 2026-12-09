@@ -8,7 +8,7 @@ order: "18"
 
 # The agent's text
 
-This page lists what smllm says to the agent: first the parts of a `<smllm>` block in the order in which they appear, then the header, the idle list, the entry block, and the events list, then the built-in events, and last the text of a reply, a refused event, and a blocked stop. The agent reads this text in the hooks of its harness and in the replies of the smllm tool, and `smllm fire` prints the same text in a shell.
+This page lists what smllm says to the agent: first the parts of a `<smllm>` block in the order in which they appear, then the header, the idle list, the entry block, and the events list, then the built-in events and the working directory, and last the text of a reply, a refused event, and a blocked stop. The agent reads this text in the hooks of its harness and in the replies of the smllm tool, and `smllm fire` prints the same text in a shell.
 
 - [The example machine](#the-example-machine)
 - [The block](#the-block)
@@ -17,6 +17,7 @@ This page lists what smllm says to the agent: first the parts of a `<smllm>` blo
 - [The entry block](#the-entry-block)
 - [The events list](#the-events-list)
 - [The built-in events](#the-built-in-events)
+- [The working directory](#the-working-directory)
 - [A refused event](#a-refused-event)
 - [A blocked stop](#a-blocked-stop)
 - [The replies to a fired event](#the-replies-to-a-fired-event)
@@ -79,10 +80,11 @@ Each text that smllm gives the agent is one block, fenced in `<smllm>` and `</sm
 3. `Params: NAME = "VALUE", …`, the params of the event that the agent fired.
 4. The notes, one on each line, such as `Paused issue GH-12 at WORK.`
 5. The trace of the guards that smllm checked, and the failures of actions and prompts.
-6. `error: MESSAGE`, when smllm refused the event, as [a refused event](#a-refused-event) lists.
-7. `<instructions>`, which holds the text of the prompts that the state's actions gave, in the order in which they ran, with a blank line between two prompts.
-8. After a final state, `Completed KIND LABEL. You are now in idle.`, then the [idle list](#the-idle-list).
-9. The [events list](#the-events-list).
+6. In a machine state, `Directory: DIR`, the instance's [working directory](#the-working-directory).
+7. `error: MESSAGE`, when smllm refused the event, as [a refused event](#a-refused-event) lists.
+8. `<instructions>`, which holds the text of the prompts that the state's actions gave, in the order in which they ran, with a blank line between two prompts.
+9. After a final state, `Completed KIND LABEL. You are now in idle.`, then the [idle list](#the-idle-list).
+10. The [events list](#the-events-list).
 
 The text of a machine's author goes into `<instructions>` as it is. Every other line goes into the block on one line of its own: a line break shows as `\n`, and a `<` that starts the tag `smllm`, `instructions`, or `events` shows as `&lt;`. A ref or a param value therefore can't close the block. `smllm validate` warns about author text that contains a closing tag, as rule [`AGT-1`][sokf:error-agt-1] says.
 
@@ -100,7 +102,7 @@ The parts mean this:
 
 - `KEY` is the session key, such as `sm-nqvfvw`, which the agent passes on every call of the smllm tool.
 - `MACHINE` is the state machine, and `STATE` is the instance's current state.
-- `(visit N)` appears from the second visit to a state, and `N` is the number of the visit. Each time the instance enters the state counts as a visit, also when `enter` or `resume` brings it there.
+- `(visit N)` appears from the second visit to a state, and `N` is the number of the visit. Each time the instance enters the state counts as a visit: through a transition, through `unmatched` into the fallback state, at its start, or through an `enter` with `state`. A `resume`, or an `enter` that continues the instance at its saved state, returns the instance to its current visit, and adds no visit.
 - `KIND` is what the machine calls an instance, from `meta.instance.kind`, and `instance` when the machine doesn't say.
 - `LABEL` is the instance's ref, such as `GH-12`, after the ref is set, and its ID, such as `i-k0xzjt`, before.
 - `no session · idle` heads the refusal of an `enter` that the agent fired without a session key, because smllm made no session for it.
@@ -125,6 +127,7 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     stateMachine (required, one of: dev): The state machine to enter.
     issueId (optional): The id param that the list of state machines names for the machine: an existing id or ref continues that instance, and a new ref starts one with it. Omit it to start a new instance.
     state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.
+    cwd (optional): The instance's working directory: absolute, or relative to the session's folder. Omit it to start a new instance in the session's folder, or to keep an existing one's directory.
 </events>
 </smllm>
 ```
@@ -151,6 +154,7 @@ $ smllm fire --session sm-nqvfvw enter --param stateMachine=dev --param issueId=
 session sm-nqvfvw · dev › PLAN · issue GH-12
 Arrived by: enter (new issue)
 Params: stateMachine = "dev", issueId = "GH-12"
+Directory: ~/project
 <instructions>
 Write a plan for the issue in PLAN.md, then fire planned.
 </instructions>
@@ -173,6 +177,7 @@ A form ends with `via STATE, …` when the instance passed through states with `
 The notes and the trace take these forms:
 
 - `Took over from session KEY (last active TIME)`: the instance belonged to another session, which loses it.
+- `Moved: OLD → NEW`: `enter` with `cwd`, or `changeDirectory`, moved the instance's working directory.
 - `Reopened KIND LABEL at STATE.`
 - ``Guard: command `RUN` → true``, or ``Guard: command `RUN` → false (DETAIL)``: the result of a `command` guard, where `DETAIL` is the exit status and the end of the command's output.
 - `Guard: visits STATE ≥ N → BOOL (visits: COUNT)`: the result of a `visits` guard.
@@ -188,6 +193,7 @@ The events list names each event that the agent can fire in the session's curren
 $ smllm session show sm-nqvfvw
 <smllm>
 session sm-nqvfvw · dev › PLAN · issue GH-12
+Directory: ~/project
 <instructions>
 Write a plan for the issue in PLAN.md, then fire planned.
 </instructions>
@@ -199,6 +205,8 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     note (optional): What you are waiting for.
 - pause: Put issue GH-12 aside and return to idle.
 - unmatched: The request fits none of these; handle it from idle, then resume.
+- changeDirectory: Move the working directory of issue GH-12.
+    cwd (required): The new directory: absolute, or relative to the current one.
 </events>
 </smllm>
 ```
@@ -217,14 +225,25 @@ smllm adds its built-in events to every machine:
 
 | Event        | Offered                                         | Params                                     | What it does                                                         |
 | ------------ | ----------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------- |
-| `enter`      | In idle                                         | `stateMachine`, the ref param, and `state` | Starts a new instance, or continues, jumps, or reopens one.          |
+| `enter`      | In idle                                         | `stateMachine`, the ref param, `state`, and `cwd` | Starts a new instance, or continues, jumps, or reopens one.          |
 | `resume`     | In idle with an interrupted instance, and in the fallback state after `unmatched` | None                                       | Returns to the state that `unmatched` left.                          |
 | `listPaused` | In idle, when the idle list leaves paused instances out | None                                       | Lists every paused instance, and changes nothing.                    |
 | `yield`      | In each state that isn't final                  | `note`, optional                           | Keeps the instance in its state and lets the agent stop.             |
 | `pause`      | In each state                                   | None                                       | Puts the instance aside as paused, and returns the session to idle.  |
 | `unmatched`  | In each state                                   | None                                       | Moves the instance to the fallback state, or puts it aside as interrupted and returns the session to idle. |
+| `changeDirectory` | In each state                              | `cwd`, required                            | Moves the instance's working directory, and keeps the instance in its state. |
 
 A machine can change the description of a built-in event in `meta.events`, but not its params or its source, as rule [`AGT-2`][sokf:error-agt-2] says. A state can't handle a built-in event under `on`.
+
+## The working directory
+
+Each instance has a working directory, in which smllm runs the commands of its guards and actions. The line `Directory: DIR` of each block in a machine state shows it, with `/` between the parts of the path on every system. These rules set it:
+
+- `enter` sets the directory of a new instance to the directory given by its param `cwd`, relative to the session's folder. Without `cwd`, it sets the directory to the session's folder.
+- `enter` with `cwd` moves the directory of an existing instance to the directory given by `cwd`, and runs no entry command there unless `state` is also given. Without `cwd`, the instance keeps its directory.
+- `changeDirectory` moves the instance's directory to the directory given by its param `cwd`, relative to the instance's current directory. It keeps the instance in its state, runs no action, and counts no visit.
+- smllm accepts a directory only when it is a trusted folder or is below one, as the reference of [`smllm trust`][sokf:reference-commands] describes, and checks the directory again at each `enter` and `resume`. A refusal gives the directory and the command `smllm trust DIR`, which `smllm harness install` denies to the agent.
+- An instance saved by smllm 0.8 or earlier has no directory. Its commands run in the folder of the session that holds it, and it takes that folder as its directory at its next change.
 
 ## A refused event
 
@@ -234,7 +253,8 @@ When smllm refuses an event, nothing changes, and the reply is the header, `erro
 $ smllm fire --session sm-nqvfvw done
 <smllm>
 session sm-nqvfvw · dev › PLAN · issue GH-12
-error: done is not offered here (offered: planned, yield, pause, unmatched)
+Directory: ~/project
+error: done is not offered here (offered: planned, yield, pause, unmatched, changeDirectory)
 Fire one event: smllm({ session: "sm-nqvfvw", event, params })
 <events>
 - planned: Fire after you write the plan in PLAN.md.
@@ -243,12 +263,15 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     note (optional): What you are waiting for.
 - pause: Put issue GH-12 aside and return to idle.
 - unmatched: The request fits none of these; handle it from idle, then resume.
+- changeDirectory: Move the working directory of issue GH-12.
+    cwd (required): The new directory: absolute, or relative to the current one.
 </events>
 </smllm>
 [exit 1]
 $ smllm fire --session sm-nqvfvw planned --param size=huge
 <smllm>
 session sm-nqvfvw · dev › PLAN · issue GH-12
+Directory: ~/project
 error: planned param size must be one of: small, large (got "huge")
 Fire one event: smllm({ session: "sm-nqvfvw", event, params })
 <events>
@@ -258,6 +281,8 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     note (optional): What you are waiting for.
 - pause: Put issue GH-12 aside and return to idle.
 - unmatched: The request fits none of these; handle it from idle, then resume.
+- changeDirectory: Move the working directory of issue GH-12.
+    cwd (required): The new directory: absolute, or relative to the current one.
 </events>
 </smllm>
 [exit 1]
@@ -278,13 +303,14 @@ In a machine state, the message takes one of these forms:
 - `KIND ID already has ref REF, and smllm sets a ref only once`
 - `another KIND of MACHINE already has ref REF`
 - `the interrupted state STATE no longer exists; leave with one of this state's events, or pause and enter with a state: STATE, …`
+- `DIR is not a folder that exists`, or `DIR is not a trusted folder; the user can trust it with smllm trust DIR`: smllm refused the directory of `changeDirectory`.
 
 In idle, the message takes one of these forms:
 
 - `EVENT is not offered in idle (offered: EVENT, …)`
 - `enter needs param stateMachine`
 - `enter param stateMachine must be one of: MACHINE, … (got "VALUE")`
-- `enter has no param NAME for MACHINE (params: stateMachine, PARAM, state)`
+- `enter has no param NAME for MACHINE (params: stateMachine, PARAM, state, cwd)`
 - `enter got param NAME more than once`
 - `enter param PARAM must match PATTERN (got "VALUE")`
 - `STATE is not an entry point of MACHINE (entry points: STATE, …)`
@@ -299,6 +325,7 @@ In idle, the message takes one of these forms:
 - `LABEL moved to session KEY`
 - `the interrupted instance is no longer interrupted`
 - `saved state STATE no longer exists. Fire enter with stateMachine MACHINE, PARAM LABEL, state: one of STATE, …`
+- `DIR is not a folder that exists`, or `DIR is not a trusted folder; the user can trust it with smllm trust DIR`: smllm refused the instance's working directory. Without `cwd`, the message ends with `; fire enter with cwd to choose its directory` for a new instance, and with `; fire enter with cwd to move KIND LABEL` for an existing one, and for `resume` with `; fire enter with stateMachine MACHINE, PARAM LABEL, and cwd to move it`.
 
 When the session's instance has left it, smllm returns the session to idle, and the reply is the idle list with one of these messages:
 
@@ -317,6 +344,7 @@ When the agent tries to end its turn in a state that isn't final, the stop hook 
 ```text
 <smllm>
 session sm-nqvfvw · dev › PLAN · issue GH-12
+Directory: ~/project
 Fire one event: smllm({ session: "sm-nqvfvw", event, params })
 <events>
 - planned: Fire after you write the plan in PLAN.md.
@@ -325,6 +353,8 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     note (optional): What you are waiting for.
 - pause: Put issue GH-12 aside and return to idle.
 - unmatched: The request fits none of these; handle it from idle, then resume.
+- changeDirectory: Move the working directory of issue GH-12.
+    cwd (required): The new directory: absolute, or relative to the current one.
 </events>
 </smllm>
 ```
@@ -334,6 +364,7 @@ smllm lets a stop through without a block in these cases:
 - The session is in idle.
 - The agent fired `yield` after the user's last prompt, and no transition has happened since.
 - The agent tries to stop a second time in a row without firing an event. smllm records this stop as `runaway` in the session's audit, and writes the block to standard error instead.
+- A sub-agent's hand-back went through, and since then the sub-agent has fired no event and the harness hasn't started it again.
 - The harness can't block a stop, as [Harnesses][sokf:reference-harnesses] lists. In GitHub Copilot the session start binds no session, so the stop hook allows every stop without a block. The `agents` integration runs no hooks. In `opencode run` the run ends with the agent's turn, so the agent never reads the block.
 
 [What happens when the agent stops][sokf:explanation-what-happens-when-the-agent-stops] explains these rules.
@@ -344,7 +375,9 @@ A fired event that smllm accepts gets one of these replies:
 
 - A transition gets the entry block of the state that the instance reaches.
 - A transition to a final state gets the state's block, `Completed KIND LABEL. You are now in idle.`, and the idle list.
+- `resume`, and an `enter` that continues or takes over an instance at its saved state, get the entry block of that state, with the state's prompts, and run none of the state's other entry actions.
 - `yield` gets the header and `Yielded: staying in STATE. You can end your turn.`
+- `changeDirectory` gets the header, `Moved: OLD → NEW`, `Directory: NEW`, and the events list. A `changeDirectory` to the instance's own directory changes nothing, and gets the header, `Directory: DIR`, and the events list.
 - `pause` and `unmatched` without a fallback state get the idle list, with a note that names the instance that the event put aside.
 - `listPaused` gets the header of idle, the list of every paused instance, and the events list of idle.
 
@@ -357,6 +390,7 @@ session sm-nqvfvw · dev › PLAN (visit 2) · issue GH-12
 Arrived by: planned from PLAN
 Params: size = "small"
 Guard: command `test -f PLAN.md` → false (exited 1)
+Directory: ~/project
 <instructions>
 Write a plan for the issue in PLAN.md, then fire planned.
 </instructions>
@@ -378,6 +412,7 @@ session sm-nqvfvw · dev › WORK · issue GH-12
 Arrived by: planned from PLAN
 Params: size = "small"
 Guard: command `test -f PLAN.md` → true
+Directory: ~/project
 <instructions>
 Make the change that PLAN.md describes, then fire done.
 </instructions>
@@ -408,13 +443,15 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     stateMachine (required, one of: dev): The state machine to enter.
     issueId (optional): The id param that the list of state machines names for the machine: an existing id or ref continues that instance, and a new ref starts one with it. Omit it to start a new instance.
     state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.
+    cwd (optional): The instance's working directory: absolute, or relative to the session's folder. Omit it to start a new instance in the session's folder, or to keep an existing one's directory.
 </events>
 </smllm>
 $ smllm fire --session sm-nqvfvw enter --param stateMachine=dev --param issueId=GH-12
 <smllm>
-session sm-nqvfvw · dev › WORK (visit 2) · issue GH-12
+session sm-nqvfvw · dev › WORK · issue GH-12
 Arrived by: enter
 Params: stateMachine = "dev", issueId = "GH-12"
+Directory: ~/project
 <instructions>
 Make the change that PLAN.md describes, then fire done.
 </instructions>
@@ -428,6 +465,7 @@ $ smllm fire --session sm-nqvfvw done
 <smllm>
 session sm-nqvfvw · dev › DONE · issue GH-12
 Arrived by: done from WORK
+Directory: ~/project
 <instructions>
 Summarise the change for the issue.
 </instructions>
@@ -442,6 +480,7 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     stateMachine (required, one of: dev): The state machine to enter.
     issueId (optional): The id param that the list of state machines names for the machine: an existing id or ref continues that instance, and a new ref starts one with it. Omit it to start a new instance.
     state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.
+    cwd (optional): The instance's working directory: absolute, or relative to the session's folder. Omit it to start a new instance in the session's folder, or to keep an existing one's directory.
 </events>
 </smllm>
 ```
@@ -451,4 +490,5 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
 [sokf:error-agt-1]: /docs/reference/errors/agt-1.md
 [sokf:error-agt-2]: /docs/reference/errors/agt-2.md
 [sokf:explanation-what-happens-when-the-agent-stops]: /docs/explanation/what-happens-when-the-agent-stops.md
+[sokf:reference-commands]: /docs/reference/commands.md
 [sokf:reference-harnesses]: /docs/reference/harnesses.md

@@ -1,14 +1,15 @@
-//! Where a session is, as data, for status lines (ENG-3, ENG-3).
+//! Where a session is, as data, for status lines (ENG-3).
 
 #[cfg(feature = "serde")]
 use serde::Serialize;
 
-use crate::engine::machine::owned;
-use crate::engine::{Engine, Error};
-use crate::host::Host;
-use crate::model::Machine;
-use crate::prelude::*;
-use crate::record::{Instance, Status};
+use crate::{
+    engine::{Engine, Error, machine::owned},
+    host::Host,
+    model::Machine,
+    prelude::*,
+    record::{Instance, Status},
+};
 
 /// A session's status: the `smllm statusline --json` object (ENG-3).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,15 +23,15 @@ pub struct SessionStatus {
     pub machine: Option<String>,
     /// Its current state.
     pub state: Option<String>,
-    /// Entries of that state so far.
+    /// The number of entries into that state so far.
     pub visit: Option<u32>,
-    /// The agent fired `yield` since the last user prompt.
+    /// True when the agent fired `yield` since the last user prompt.
     pub yielded: bool,
     /// The held instance.
     pub instance: Option<InstanceStatus>,
     /// The instance put aside by `unmatched`.
     pub interrupted: Option<InstanceStatus>,
-    /// Paused instances of the configured state machines.
+    /// The number of paused instances of the configured state machines.
     pub paused: u32,
 }
 
@@ -38,18 +39,18 @@ pub struct SessionStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize), serde(rename_all = "camelCase"))]
 pub struct InstanceStatus {
-    /// State machine id.
+    /// The state machine's id.
     pub machine: String,
-    /// What the machine calls an instance (`issue`).
+    /// What the machine calls an instance, such as `issue`.
     pub kind: String,
-    /// Generated id.
+    /// The generated id.
     pub id: String,
-    /// External ref, once set.
+    /// The external ref, after it is set.
     #[cfg_attr(feature = "serde", serde(rename = "ref"))]
     pub r#ref: Option<String>,
-    /// The ref once set, else the id.
+    /// The ref if it is set, otherwise the id.
     pub label: String,
-    /// `active`, `interrupted`, `paused` or `completed`.
+    /// `active`, `interrupted`, `paused`, or `completed`.
     pub status: String,
 }
 
@@ -67,9 +68,9 @@ impl InstanceStatus {
 }
 
 impl Engine {
-    /// Where session `key` is; reads only, never binds, writes or runs a
-    /// command (STL-1). A held instance that moved or whose machine is not
-    /// configured reads as idle, as the view shows it.
+    /// Where session `key` is. It only reads, and never binds, writes, or
+    /// runs a command (STL-1). A held instance that moved, or whose machine
+    /// isn't configured, shows as idle, as in the view.
     // sokf-implements: STL-1_AC-5
     // sokf-implements: ENG-3_AC-2
     // sokf-implements: ENG-3_AC-3

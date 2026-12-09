@@ -3,11 +3,11 @@
 [![crates.io](https://img.shields.io/crates/v/smllm.svg)](https://crates.io/crates/smllm)
 [![npm](https://img.shields.io/npm/v/@six5536/smllm.svg)](https://www.npmjs.com/package/@six5536/smllm)
 [![docs.rs](https://img.shields.io/docsrs/smllm-core)](https://docs.rs/smllm-core)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: Elastic 2.0](https://img.shields.io/badge/License-Elastic_2.0-blue.svg)](LICENSE)
 
 smllm guides an LLM agent through a workflow. You write the workflow as a state machine in YAML.
 smllm shows the agent one state at a time, and the agent moves on by firing one of the state's
-events through a single MCP tool. When the agent tries to stop before it has finished, smllm
+events through a single Model Context Protocol (MCP) tool. When the agent tries to stop before it has finished, smllm
 shows it the events that it can fire instead.
 
 - [Features](#features)
@@ -21,8 +21,8 @@ shows it the events that it can fire instead.
 
 ## Features
 
-- **State machines in YAML**: a strict subset of [XState v5](https://stately.ai/docs/xstate),
-  which `smllm validate` checks before an agent runs it.
+- **State machines in YAML**: a strict subset of [XState v5](https://stately.ai/docs/xstate).
+  `smllm validate` checks each machine before an agent runs it.
 - **One step at a time**: the agent sees only the instructions of its current state.
 - **Stops that ask for a decision**: when the agent tries to stop in a state that isn't final,
   smllm shows it the events that it can fire, `yield` to wait for you, or `pause`.
@@ -38,8 +38,7 @@ shows it the events that it can fire instead.
 
 ## Install
 
-Install smllm from npm, which brings a prebuilt binary for Linux, macOS, and Windows, or from
-crates.io:
+Install smllm from npm, with a prebuilt binary for Linux, macOS, and Windows, or from crates.io:
 
 ```sh
 npm install -g @six5536/smllm
@@ -119,9 +118,11 @@ When the agent tries to stop in `WORK`, it sees this:
   fire issueCreated issueId=GH-123
   hook stop
 -->
+
 ```
 <smllm>
 session sm-nqvfvw · dev › WORK · issue GH-123
+Directory: ~/project
 Fire one event: smllm({ session: "sm-nqvfvw", event, params })
 <events>
 - submit
@@ -129,6 +130,8 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     note (optional): What you are waiting for.
 - pause: Put issue GH-123 aside and return to idle.
 - unmatched: The request fits none of these; handle it from idle, then resume.
+- changeDirectory: Move the working directory of issue GH-123.
+    cwd (required): The new directory: absolute, or relative to the current one.
 </events>
 </smllm>
 ```
@@ -159,7 +162,7 @@ The documentation is on [its website](https://six5536.github.io/smllm/), and in
 
 ## Project layout
 
-The repository holds these crates, packages, and folders:
+The repository contains these crates, packages, and folders:
 
 ```
 crates/lib/smllm-core         the engine: no_std + alloc, host traits for IO (builds for wasm)
@@ -167,7 +170,8 @@ crates/lib/smllm-format       YAML/TOML loading, validation, JSON Schema, compil
 crates/lib/smllm-json         no_std JSON reader/writer for the wasm build (serde_json-compatible)
 crates/lib/smllm-wasm         wasm-bindgen bindings → packages/smllm-wasm (npm)
 crates/app/smllm              the CLI: commands, file store, command runner, hooks, MCP server
-packages/smllm*               npm launcher + prebuilt-binary packages
+packages/cli                  npm launcher
+packages/smllm-*              prebuilt-binary packages, and the wasm package
 plugin/                       the Claude Code plugin (marketplace in .claude-plugin/)
 docs/                         user documentation: tutorials, how-to guides, reference, explanations
 examples/                     example state machines, each with a README
@@ -175,32 +179,32 @@ examples/                     example state machines, each with a README
 
 ## Development
 
-The project pins its toolchains in `.mise.toml` and `rust-toolchain.toml`, which
-[mise](https://mise.jdx.dev/) manages.
+The project pins its toolchains in `rust-toolchain.toml` and in the mise files, `.mise.toml` and
+`.config/mise/conf.d/`, which [mise](https://mise.jdx.dev/) manages. `mise task ls` lists the
+tasks that build and check the project.
 
-
-These npm scripts build and check the project:
+These tasks build and check the project:
 
 ```sh
-npm run build           # cargo build --workspace
-npm run build:wasm      # packages/smllm-wasm (wasm-bindgen + wasm-opt, size budget)
-npm run lint            # cargo clippy --workspace
-npm run verify-version  # check that every version in the tree agrees
+mise run test           # the fast tests
+mise run lint           # the lints
+mise run build:wasm     # packages/smllm-wasm, within its size budget
+mise run version:check  # check that every version in the tree agrees
 ```
 
 This repository is a read-only mirror. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to report a
 bug or ask for a feature, and how to build the packages of a release.
 
-
 ## Licence
 
-smllm is licensed under the MIT licence. The [LICENSE](LICENSE) file has the full text.
+smllm is licensed under the Elastic License 2.0. The [LICENSE](LICENSE) file has the full text.
 
 ## Third-party notices
 
-The smllm binary embeds the JSON Schema meta-schemas of draft-07 and draft 2020-12, which json-schema.org
-publishes in the [json-schema-spec repository](https://github.com/json-schema-org/json-schema-spec),
-to check the schema of each JSON param. They are under the BSD 3-Clause licence:
+The smllm binary embeds the JSON Schema meta-schemas of draft-07 and draft 2020-12, to check the
+schema of each JSON param. json-schema.org publishes them in the
+[json-schema-spec repository](https://github.com/json-schema-org/json-schema-spec), under the BSD
+3-Clause licence:
 
 ```text
 Copyright (c) 2022 JSON Schema Specification Authors

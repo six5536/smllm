@@ -1,22 +1,26 @@
-// The Node command host (WASM-3): `command` guards
-// and actions run as the CLI runs them (CLI-11..CLI-11). Host methods are
-// synchronous, so commands run with `spawnSync`. On unix the command is
-// started detached, as the leader of its own process group, and a timeout
-// kills that whole group, so what the command started dies with it; its
-// output goes to a file, not a pipe, so a process it leaves running cannot
-// hold the call open. On Windows the command's own process is killed, as the
-// CLI does.
+// The Node.js command host (WASM-3): `command` guards and actions run as the
+// CLI runs them (CLI-11). Host methods are synchronous, so commands run with
+// `spawnSync`. On Unix the command is started detached, as the leader of its
+// own process group, and a timeout kills that whole group, so what the
+// command started dies with it. Its output goes to a file, not a pipe, so a
+// process it leaves running can't hold the call open. On Windows the
+// command's own process is killed, as the CLI does.
 
 import { type SpawnSyncOptions, spawnSync } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, parse, sep } from "node:path";
 
 import type { Host } from "../types.js";
 
 /** `timeoutSecs` default (CLI-11), as the CLI's. */
 export const DEFAULT_TIMEOUT_SECS = 60;
 const TAIL_CHARS = 400;
+/**
+ * The token at the start of a compiled `cwd` that represents the folder of
+ * the file read by `smllm compile` (FMT-8).
+ */
+const CONFIG_DIR = "${configDir}";
 
 /** The last `TAIL_CHARS` characters of `text`, on one line (as the CLI's). */
 function tail(text: string): string {
@@ -26,12 +30,47 @@ function tail(text: string): string {
   return cut ? `…${s}` : s;
 }
 
+/**
+ * The folder of a command's `params.cwd`: a leading `${configDir}` becomes
+ * `configDir`, and any other relative path is relative to the instance's
+ * working directory, as in the CLI. Without a `cwd`, the folder is the
+ * instance's working directory, when there is one. An empty `configDir` or
+ * instance working directory leaves the path relative to the process's own
+ * folder. The paths are joined as text, not resolved, so the system resolves
+ * a `..` from the target of a symbolic link, as for the CLI.
+ */
+// sokf-implements: WASM-3_AC-2
+function commandCwd(cwd: unknown, instanceCwd: string, configDir: string): string | undefined {
+  if (typeof cwd !== "string") {
+    return instanceCwd || undefined;
+  }
+  if (cwd.startsWith(CONFIG_DIR)) {
+    return (configDir || ".") + cwd.slice(CONFIG_DIR.length);
+  }
+  if (!instanceCwd) {
+    return cwd;
+  }
+  if (process.platform === "win32") {
+    // As Rust's `Path::join`: a path with a drive or a UNC prefix replaces
+    // the base, and one with a root but no drive keeps the base's drive.
+    if (/^([A-Za-z]:|[\\/]{2})/.test(cwd)) {
+      return cwd;
+    }
+    if (/^[\\/]/.test(cwd)) {
+      return parse(instanceCwd).root.replace(/[\\/]$/, "") + cwd;
+    }
+  } else if (isAbsolute(cwd)) {
+    return cwd;
+  }
+  return /[\\/]$/.test(instanceCwd) ? instanceCwd + cwd : instanceCwd + sep + cwd;
+}
+
 /** A command's failure text, `""` when it passed. */
-// sokf-implements: WASM-3_AC-1
+// sokf-implements: WASM-3_AC-3
 function runCommand(
   params: Record<string, unknown>,
   env: Record<string, string>,
-  sessionCwd: string,
+  instanceCwd: string,
   configDir: string,
   timeoutSecs: number,
 ): string {
@@ -44,10 +83,7 @@ function runCommand(
   } else {
     return "no run param";
   }
-  // `params.cwd` is relative to the compiled config (D8-22); else the
-  // session's working directory, when there is one.
-  const cwd =
-    typeof params.cwd === "string" ? resolve(configDir, params.cwd) : sessionCwd || undefined;
+  const cwd = commandCwd(params.cwd, instanceCwd, configDir);
   const secs = typeof params.timeoutSecs === "number" ? params.timeoutSecs : timeoutSecs;
   const unix = process.platform !== "win32";
   const dir = mkdtempSync(join(tmpdir(), "smllm-command-"));
@@ -103,7 +139,8 @@ function failure(status: number | null, output: string): string {
 
 /**
  * A host that runs `command` guards and actions. `configDir` is the folder
- * of the compiled config: a command's `cwd` is relative to it (D8-22).
+ * of the config or machine file read by `smllm compile`. The host replaces
+ * `${configDir}` at the start of a command's `cwd` with this folder.
  * Spread it into your host: `new Engine(compiled, { ...nodeHost({ configDir }), ... })`.
  */
 export function nodeHost(options: { configDir: string; timeoutSecs?: number }): Host {

@@ -2,19 +2,16 @@
 //! store replaces it, and writers that load the same version (STORE_P-1,
 //! STORE_P-2).
 
-use std::fs;
-use std::path::Path;
 #[cfg(unix)]
 use std::path::PathBuf;
+use std::{fs, path::Path};
 
-use proptest::collection::vec;
-use proptest::prelude::*;
+use proptest::{collection::vec, prelude::*};
 use smllm_core::host::{HostError, Store};
 #[cfg(unix)]
 use smllm_core::record::{Instance, Session};
 
-use super::FsStore;
-use super::tests::inst;
+use super::{FsStore, tests::inst};
 use crate::test_support::cases;
 
 /// A store over the folders of `d`, as each process opens it.
@@ -37,8 +34,8 @@ fn race(path: &Path, write: impl FnOnce() + Send, check: impl Fn(&str)) {
             write();
             done.store(true, Ordering::SeqCst);
         });
-        // One more look after the writer stops, so a writer that finishes
-        // before the first look still leaves something to check.
+        // Read once more after the writer stops, so that a writer that
+        // finishes before the first read still leaves something to check.
         loop {
             let finished = done.load(Ordering::SeqCst);
             let paths: Vec<PathBuf> = if path.is_dir() {
@@ -73,7 +70,8 @@ fn sized(max: usize) -> impl Strategy<Value = String> {
     (any::<char>(), 0..max).prop_map(|(c, n)| c.to_string().repeat(n))
 }
 
-/// The writes of one kind of file: the contents it alternates between.
+/// The number of writes of each kind of file, which alternate between two
+/// contents.
 #[cfg(unix)]
 const WRITES: usize = 20;
 
@@ -82,10 +80,10 @@ proptest! {
     #![proptest_config(cases(3))]
 
     // A reader that opens a file while the store replaces it, again and
-    // again, sees the whole of one content, never a part: what a write
-    // that stops at any point leaves behind. Each kind of file alternates
-    // between two generated contents of generated sizes. Unix only, where
-    // a reader does not block the rename.
+    // again, sees the whole of one content, never the part that a write
+    // stopped at any point would leave. Each kind of file alternates
+    // between two generated contents of generated sizes. The test runs only
+    // on Unix, where a reader doesn't block the rename.
     // sokf-tests: STORE_P-1
     #[test]
     fn readers_see_whole_files_while_the_store_writes(
@@ -144,7 +142,7 @@ proptest! {
                 assert!(states.contains(&i.state) || i.state == "A");
             },
         );
-        // Ref markers: refs that differ only in case share one marker file,
+        // Ref markers. Refs that differ only in case share one marker file,
         // which each new instance rewrites with one more entry.
         let mut st = store(&d);
         let mut first = inst(1);
@@ -194,10 +192,10 @@ fn step() -> impl Strategy<Value = Step> {
 proptest! {
     #![proptest_config(cases(32))]
 
-    // Two writers, two stores over one folder as two processes would be,
-    // load and save in a generated order, each with a generated version:
-    // the store accepts exactly the saves whose version is the stored
-    // version plus one, and keeps the last one accepted.
+    // Two writers, with two stores over one folder as two processes would
+    // have, load and save in a generated order, each with a generated
+    // version. The store accepts exactly the saves whose version is the
+    // stored version plus one, and keeps the last one accepted.
     // sokf-tests: STORE_P-2
     #[test]
     fn a_save_is_accepted_only_at_the_next_version(steps in vec(step(), 0..40)) {
@@ -232,7 +230,7 @@ proptest! {
 }
 
 // Two writers race in two threads to save the next version of the instance
-// that they load: each version is accepted exactly once, and every other
+// that they load. Each version is accepted exactly once, and every other
 // write is a conflict. Then a version below, at, or past the next one is
 // refused.
 // sokf-tests: STORE_P-2

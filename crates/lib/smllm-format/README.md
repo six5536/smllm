@@ -13,26 +13,28 @@ The crate has these main functions:
   collects every finding, whether an error, a warning, or an info finding. Each finding has its
   file, line, YAML path, hint for a fix, and rule ID.
 - `load_machine_from` loads a machine as `load_machine` does, but reads the machine file, its
-  prompt files, and the JSON Schemas of its JSON params through a source that the host gives:
-  `FileSource` reads the file system, and `MemorySource` holds the files in memory, for a host
+  prompt files, and the JSON Schemas of its JSON params through a source given by the host:
+  `FileSource` reads the file system, and `MemorySource` keeps the files in memory, for a host
   that keeps its machines elsewhere, such as in a database. A source implements
   `InstructionSource`, the trait through which the engine reads a prompt file at run time.
 - `load_configs` combines the user's and the project's `config.toml` files. When both define the
   same machine ID, the project's wins.
 - `json_schema` returns the JSON Schema of the format.
-- `compile` returns the model as JSON for hosts of `smllm-wasm`. A JSON param's schema is in it,
-  bundled with every file that the schema refers to, so the compiled machine holds no path.
+- `compile` returns the model as JSON for hosts of `smllm-wasm`. The JSON includes the schema of
+  each JSON param, bundled with every file that the schema refers to, so the compiled machine
+  contains no path.
 
 ## Licence
 
-smllm-format is licensed under the MIT licence. The
+smllm-format is licensed under the Elastic License 2.0. The
 [LICENSE](https://github.com/six5536/smllm/blob/main/LICENSE) file has the full text.
 
 ## Third-party notices
 
-smllm-format embeds the JSON Schema meta-schemas of draft-07 and draft 2020-12, which json-schema.org
-publishes in the [json-schema-spec repository](https://github.com/json-schema-org/json-schema-spec),
-to check the schema of each JSON param. The files are in `src/bundle/meta/`, with their `LICENSE`. They are under the BSD 3-Clause licence:
+smllm-format embeds the JSON Schema meta-schemas of draft-07 and draft 2020-12, to check the
+schema of each JSON param. json-schema.org publishes them in the
+[json-schema-spec repository](https://github.com/json-schema-org/json-schema-spec). The files are
+in `src/bundle/meta/`, with their `LICENSE`. They are under the BSD 3-Clause licence:
 
 ```text
 Copyright (c) 2022 JSON Schema Specification Authors

@@ -2,9 +2,7 @@
 //! its events, and how to answer, with no fence, no tool, and no session
 //! key.
 
-use crate::engine::Offer;
-use crate::prelude::*;
-use crate::render::block::push_offer;
+use crate::{engine::Offer, prelude::*, render::block::push_offer};
 
 /// The form of an answer, which the state's text asks for and every
 /// refusal of an answer repeats (ENG-7, ENG-9).
@@ -13,8 +11,8 @@ pub(crate) const ANSWER_FORM: &str = "exactly one event as one JSON object, and 
 
 /// The state's text: the instructions, then the offered events, each with
 /// its params, then the request for an answer. Without offered events, the
-/// text holds only the instructions. `schemas`: show each JSON param's
-/// schema.
+/// text contains only the instructions. With `schemas`, show each JSON
+/// param's schema.
 // sokf-implements: ENG-7_AC-1
 // sokf-implements: ENG-7_AC-2
 // sokf-implements: AGT-2_AC-6

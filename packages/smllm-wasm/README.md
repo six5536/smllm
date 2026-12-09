@@ -2,15 +2,14 @@
 
 `@six5536/smllm-wasm` is smllm's engine, `smllm-core`, compiled to WebAssembly. It is for a host
 that runs state machines in its own process, such as a browser, a worker, a serverless function,
-or Node. The large language model (LLM) can run anywhere. The API is typed: it takes objects and returns
-objects, and the package includes TypeScript declarations.
+or Node. The large language model (LLM) can run anywhere. The API is typed: it takes objects and
+returns objects, and the package includes TypeScript declarations.
 
-This README helps you run the engine in your own host. It shows a first example, then describes
-the host methods, storage, the events that only the host fires, machines that the host drives for
-a model without tools, the Node helpers, and when to use the WebAssembly engine instead of the CLI.
+This README helps you run the engine in your own host, starting with an example.
 
 - [Host](#host)
 - [Storage](#storage)
+- [Audit](#audit)
 - [Host-only events](#host-only-events)
 - [Host-driven machines](#host-driven-machines)
 - [Run in Node](#run-in-node)
@@ -46,10 +45,11 @@ const stop = engine.stop(session, stopHookActive);
 ```
 
 A param takes a string. A param that the machine declares with `type: json` takes any JSON value,
-in `callTool`, `fire`, and `fireAsHost`, and the host receives its compact JSON text. A JSON string stays a string, even when its text spells an object. The events list shows
-the param as a JSON value, with its JSON Schema.
+in `callTool`, `fire`, and `fireAsHost`, and the host receives its compact JSON text. A JSON
+string stays a string, even when its text is a JSON object. The events list shows the param as a
+JSON value, with its JSON Schema.
 
-The `examples/wasm` folder of the [smllm repository](https://github.com/six5536/smllm) holds a
+The `examples/wasm` folder of the [smllm repository](https://github.com/six5536/smllm) contains a
 whole agent loop, in TypeScript.
 
 ## Host
@@ -60,21 +60,22 @@ host leaves the method out:
 - `supports(kind)` says which guard and action kinds the host runs. By default, it supports none.
 - `check(kind, params, env, cwd)` checks a guard of a supported kind.
 - `run(kind, params, env, cwd)` runs an action of a supported kind. It returns nothing on
-  success, and the detail of the failure otherwise. A command's `params.cwd` is relative to the
-  compiled config file.
+  success, and the detail of the failure otherwise. `cwd` is the instance's working directory. A
+  command's `params.cwd` that starts with `${configDir}` is relative to the folder of the file read
+  by `smllm compile`, and any other relative `params.cwd` is relative to `cwd`.
 - `read(file)` reads a prompt file. `smllm compile` inlines prompt files, so a host rarely needs
   this method.
 - `isMatch(pattern, value)` matches a pattern. By default, it uses `new RegExp`.
 - `checkJson(schema, value)` checks a `json` param's value against its schema, and returns one
   message for each error, such as `at /steps: [] has fewer than 1 item`, or none when the value
-  passes. The engine refuses an event whose value has errors. The package has no validator of its
-  own, so give it one of yours, such as Ajv's. Without `checkJson`, the engine takes the value
-  unchecked, and `unsupported()` names each `json` param with a schema.
+  passes. The engine refuses an event whose value has errors. The package includes no validator, so
+  supply one, such as Ajv's. Without `checkJson`, the engine takes the value
+  unchecked, and `unsupported()` lists each `json` param with a schema.
 - `now()` returns the time. By default, it uses `Date.now`.
 - `random()` returns a random number. By default, it uses `crypto.getRandomValues`.
 - `history(machine, id, entry)` and `put(kind, key, record)` receive writes. By default, the
   engine drops them.
-- `wantsAudit()` and `audit(entry, reply)` keep an audit, as the following section describes.
+- `wantsAudit()` and `audit(entry, reply)` keep an audit, as [Audit](#audit) describes.
 
 A host method that throws is a host failure: a failed guard or action, or a rejected pattern. The
 reply text shows the failure, and the engine stays usable.
@@ -82,15 +83,16 @@ reply text shows the failure, and the engine stays usable.
 ## Storage
 
 The engine works in memory and writes through to storage. It passes each session, binding, and
-instance to `put` when it saves them, and each history entry to `history`. Persistence therefore
-costs only what changed, never a snapshot for each call.
+instance to `put` when it saves them, and each history entry to `history`. Each call therefore
+writes only what changed, never a snapshot of the whole state.
 
 A `Storage` is `{ load(), put(kind, key, record), history(machine, id, entry) }`. The engine
-takes a `Storage` as the constructor's third argument, loads it once, and then hands it every
-write.
+takes a `Storage` as the constructor's third argument, loads it once, and then passes every write
+to it.
+
 `memoryStorage()` keeps the state in memory. In a browser, you can write a `Storage` over
 IndexedDB, or one that sends the records to a server. `exportState()` and `importState(state)`
-move the whole state at once, for backups and moves.
+move the whole state in one call, for backups and moves.
 
 ## Audit
 
@@ -109,16 +111,17 @@ const storage = {
 };
 ```
 
-An entry holds the time, the session, the source (`agent`, or `host` for `fireAsHost`), the call,
-the instance with its states before and after, the params, the names of the events that the reply
-offered, the outcome with the reason for a refusal, and for a call that created the session its
-binding. Keep what you need of the reply's text. A hash names its algorithm, as `sha256:` and the
-hex of the SHA-256 of the text's UTF-8 bytes, which is the default that the `smllm` CLI uses.
+An entry contains the time, the session, the source (`agent`, or `host` for `fireAsHost`), the
+call, the instance with its states before and after, the params, the names of the events that the
+reply offered, the outcome with the reason for a refusal, and, for a call that created the session,
+its binding. Keep what you need of the reply's text, or a hash of it. A hash starts with its
+algorithm, as in `sha256:` followed by the hex of the SHA-256 of the text's UTF-8 bytes, which is
+what the `smllm` CLI keeps by default.
 
 ## Host-only events
 
-A host-only event is an event that only the host fires, such as the result of checks that the host
-runs outside the machine. A machine marks it with `source: host` in `meta.events`:
+A host-only event is an event that only the host fires, such as the result of checks run by the
+host outside the machine. A machine marks it with `source: host` in `meta.events`:
 
 ```yaml
 meta:
@@ -135,8 +138,8 @@ states:
 ```
 
 The agent never sees a host-only event: the events lists of the tool's replies, of `view`, of
-`events`, and of `stop` leave it out. `fire` and `callTool` refuse it with an error that names it
-as an event that only the host fires. The host fires it with `fireAsHost`, which takes the same
+`events`, and of `stop` leave it out. `fire` and `callTool` refuse it with an error that says that
+only the host fires it. The host fires it with `fireAsHost`, which takes the same
 arguments as `fire` and fires any event that the state offers:
 
 ```js
@@ -159,8 +162,8 @@ needs a host to drive it.
 
 A host can drive a machine for a model that has no tools and only answers in text, such as a
 model that the host calls through the Messages API with no tools. The host shows the model the
-state, reads its answer as one event, runs its own checks, and fires the results. Four methods
-serve it, and none of them changes anything:
+state, reads its answer as one event, runs its own checks, and fires the results. The host uses
+four methods, none of which changes anything:
 
 - `hostView(key)` returns `{ location, model, host, invoke }`: where the session is, the events
   that the model can fire, the events that only the host fires, and the host's work that the
@@ -243,7 +246,7 @@ import { nodeFileStorage, nodeHost } from "@six5536/smllm-wasm/node";
 
 const engine = new Engine(
   compiled,
-  nodeHost({ configDir: "/path/to/the/compiled/config/folder" }),
+  nodeHost({ configDir: "/path/to/the/folder/of/config.toml" }),
   nodeFileStorage("/path/to/state"),
 );
 ```
@@ -252,12 +255,16 @@ const engine = new Engine(
 
 - It runs a string `run` through the shell, and a list without one.
 - It sets the `SMLLM_*` environment variables.
+- It runs the command in the folder of its `cwd`. A `cwd` that starts with `${configDir}` is
+  relative to `configDir`, the folder of the config or machine file read by `smllm compile`,
+  wherever the JSON was written. Any other relative `cwd` is relative to the instance's working
+  directory. A command without a `cwd` runs in the instance's working directory.
 - It applies a timeout, 60 seconds by default, and the timeout also kills the processes that the
   command started.
 - On a failure, it reports the last 400 characters of output.
 
-`nodeFileStorage` keeps one file for each record, written atomically, and keeps history as JSON Lines (JSONL).
-Only one process can own a storage folder.
+`nodeFileStorage` keeps one file for each record, written atomically, and keeps history as JSON
+Lines (JSONL). Only one process can own a storage folder.
 
 ## WebAssembly or CLI
 
@@ -265,12 +272,12 @@ The following table gives the median time for each call. The project's benchmark
 times in a Linux container with a local disk. Each column heading gives the size of the store as the
 number of paused instances and the number of completed instances.
 
-| Path | Call | 0 / 0 | 100 / 1000 | 1000 / 1000 |
-| ---- | ---- | ---: | ---: | ---: |
-| wasm, in-process | `fire` enter / pause | 0.06 ms | 0.02 / 0.03 ms | 0.02 / 0.03 ms |
-| wasm, in-process | view, stop | 0.02 ms | 0.006 ms | 0.006 ms |
-| CLI, `smllm mcp` (one process, over stdio) | tool call | 0.2–0.4 ms | 0.1–0.6 ms | 0.1–2.3 ms |
-| CLI, a process per call | `smllm fire`, `statusline` | 1.4–1.7 ms | 1.2–1.8 ms | 1.3–4.4 ms |
+| Path                                       | Call                       |      0 / 0 |     100 / 1000 |    1000 / 1000 |
+| ------------------------------------------ | -------------------------- | ---------: | -------------: | -------------: |
+| wasm, in-process                           | `fire` enter / pause       |    0.06 ms | 0.02 / 0.03 ms | 0.02 / 0.03 ms |
+| wasm, in-process                           | view, stop                 |    0.02 ms |       0.006 ms |       0.006 ms |
+| CLI, `smllm mcp` (one process, over stdio) | tool call                  | 0.2–0.4 ms |     0.1–0.6 ms |     0.1–2.3 ms |
+| CLI, a process per call                    | `smllm fire`, `statusline` | 1.4–1.7 ms |     1.2–1.8 ms |     1.3–4.4 ms |
 
 Use the WebAssembly engine in these cases:
 
@@ -288,5 +295,5 @@ The string API underneath, which takes and returns JSON text, is in `@six5536/sm
 
 ## Licence
 
-smllm-wasm is licensed under the MIT licence. Its source is in the
+smllm-wasm is licensed under the Elastic License 2.0. Its source is in the
 [smllm repository](https://github.com/six5536/smllm).

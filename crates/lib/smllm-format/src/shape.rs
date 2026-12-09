@@ -1,5 +1,5 @@
 //! Structural pre-pass: walk the YAML as a generic tree against the format's
-//! shape and report EVERY unknown key, wrong type and unsupported XState
+//! shape and report every unknown key, wrong type, and unsupported XState
 //! feature, each with its YAML path and line (FMT-1, FMT-6). serde stops at
 //! the first problem; this pass does not. A key whose value is null (`key:`
 //! or `key: ~`) counts as absent, as in the JSON Schema; [`normalise`]
@@ -7,11 +7,13 @@
 
 use serde_json::{Map, Value};
 
-use crate::lower::{Checker, YPath as P};
-use crate::source::{
-    CommandParams, EventMeta, InstanceMeta, InvokeSrc, MachineFile, MachineMeta, ParamsSchema,
-    PromptParams, PropSchema, RefMeta, SharedActionSrc, StateMeta, StateNode, TransitionSrc,
-    VisitsParams,
+use crate::{
+    lower::{Checker, YPath as P},
+    source::{
+        CommandParams, EventMeta, InstanceMeta, InvokeSrc, MachineFile, MachineMeta, ParamsSchema,
+        PromptParams, PropSchema, RefMeta, SharedActionSrc, StateMeta, StateNode, TransitionSrc,
+        VisitsParams,
+    },
 };
 
 /// A source type's keys, in the order of its JSON Schema. A test checks each
@@ -60,7 +62,8 @@ macro_rules! keys {
     };
 }
 
-/// XState keys smllm v1 does not support: an error with a v1 hint.
+/// The XState keys that smllm v1 doesn't support, each an error with a hint
+/// about v1.
 // sokf-implements: FMT-1_AC-2
 const UNSUPPORTED: [&str; 10] = [
     "states", "initial", "after", "context", "output", "tags", "history", "onDone", "types",
@@ -96,8 +99,9 @@ impl Walk<'_, '_> {
         );
     }
 
-    /// A map with `allowed` keys; `required` must be present. Returns it for
-    /// the caller to walk its values.
+    /// Check that `v` is a map with only `allowed` keys and with every
+    /// `required` key, and return the map so that the caller can walk its
+    /// values.
     fn map<'v, S: AsRef<str>>(
         &mut self,
         path: &P<'_>,
@@ -536,8 +540,9 @@ impl Walk<'_, '_> {
         });
     }
 
-    /// `params`: a map with `allowed` keys (absent = empty when nothing is
-    /// required), each value checked by `check`.
+    /// Check that `params` is a map with only `allowed` keys and with every
+    /// `required` key, where an absent map counts as empty, and check each
+    /// value with `check`.
     fn keys<S: AsRef<str>>(
         &mut self,
         p: &P<'_>,
@@ -558,12 +563,12 @@ impl Walk<'_, '_> {
     }
 }
 
-/// `v`, unless it is absent or null (the same to the format).
+/// `v`, unless it is absent or null, which the format treats alike.
 fn present(v: Option<&Value>) -> Option<&Value> {
     v.filter(|v| !v.is_null())
 }
 
-/// Check `doc`'s shape; findings go to `c`.
+/// Check `doc`'s shape, and add the findings to `c`.
 pub(crate) fn check(c: &mut Checker<'_>, doc: &Value) {
     Walk { c }.machine(doc);
 }

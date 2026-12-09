@@ -1,15 +1,18 @@
-//! XState's polymorphic shapes: ordered maps, one-or-many, string-or-object.
-//! Hand-written visitors (not `#[serde(untagged)]`) so a mistake reports the
-//! real problem at its YAML location instead of "did not match any variant".
+//! XState's polymorphic shapes: ordered maps, one-or-many, and
+//! string-or-object. The visitors are written by hand, not with
+//! `#[serde(untagged)]`, so that the error for a mistake gives the real
+//! problem at its YAML location instead of "did not match any variant".
 
-use std::borrow::Cow;
-use std::fmt;
-use std::marker::PhantomData;
+use std::{borrow::Cow, fmt, marker::PhantomData};
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
-use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
-use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize, Serialize,
+    de::{
+        Deserializer, MapAccess, SeqAccess, Visitor,
+        value::{MapAccessDeserializer, SeqAccessDeserializer},
+    },
+};
 
 /// A map that keeps file order (states, events, params).
 #[derive(Debug, Clone, PartialEq)]

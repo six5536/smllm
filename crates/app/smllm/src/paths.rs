@@ -96,9 +96,9 @@ pub fn lookup(explicit: Option<&Path>, from: &Path) -> Result<Vec<ConfigFile>> {
 }
 
 /// Whether a config file configures smllm: it has `[machines]` or `[idle]`.
-/// One holding only `[harness]` (the parts `harness install --without`
-/// declined) does not turn smllm on (HARN-3). A file that does not parse
-/// counts, so its error is reported.
+/// A config file with only `[harness]`, the parts declined by the user,
+/// doesn't turn smllm on (HARN-3). A file that doesn't parse counts as
+/// configuring smllm, so that its error is reported.
 pub fn configures(path: &Path) -> bool {
     let Ok(text) = std::fs::read_to_string(path) else {
         return true;

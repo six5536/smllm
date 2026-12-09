@@ -1,14 +1,15 @@
-//! Whole-machine checks: reachability, final states, `always` loops
-//! (FMT-2, FMT-2, AGT-5).
+//! Whole-machine checks: reachability, final states, and `always` loops
+//! (FMT-2, AGT-5).
 
 use std::collections::BTreeMap;
 
 use smllm_core::model::Machine;
 
-use crate::finding::Severity;
-use crate::lower::checker::Checker;
-use crate::lower::machine::reachable;
-use crate::ypath;
+use crate::{
+    finding::Severity,
+    lower::{checker::Checker, machine::reachable},
+    ypath,
+};
 
 // sokf-implements: FMT-2_AC-1
 // sokf-implements: FMT-2_AC-3
@@ -44,7 +45,8 @@ pub(crate) fn check(c: &mut Checker<'_>, m: &Machine) {
         .map(|s| {
             (
                 s.name.as_str(),
-                // A targetless `always` stays put and fires again: a self-loop.
+                // A targetless `always` stays in its state and fires again,
+                // as a self-loop.
                 s.always
                     .iter()
                     .map(|t| t.target.as_deref().unwrap_or(s.name.as_str()))

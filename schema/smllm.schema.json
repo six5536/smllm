@@ -483,7 +483,7 @@
           "default": null
         },
         "cwd": {
-          "description": "The working directory, relative to the machine file. The default is the session's working directory.",
+          "description": "The working directory: an absolute path, or a path relative to the instance's working directory. In the path, `${machineDir}` gives the folder of the machine file. The default is the instance's working directory.",
           "type": [
             "string",
             "null"
@@ -553,7 +553,7 @@
           ]
         },
         "entry": {
-          "description": "The actions that run when the state is entered. Without a prompt among\nthem, smllm shows the prompt file `enter-<STATE>.md`, if it exists.",
+          "description": "The actions that run when the state is entered. Without a prompt among\nthem, smllm shows the prompt file `enter-<STATE>.md`, if it exists. At\na `resume`, or at an `enter` that continues an instance at its saved\nstate, smllm shows only the prompts again.",
           "anyOf": [
             {
               "$ref": "#/$defs/OneOrMany_StringOr_ActionSrc"
@@ -770,7 +770,7 @@
           "additionalProperties": false
         },
         {
-          "description": "Passes when `state` has been entered at least `atLeast` times.",
+          "description": "Passes when `state` has been entered at least `atLeast` times. smllm\ncounts no new entry at a `resume`, or at an `enter` that continues an\ninstance at its saved state.",
           "type": "object",
           "properties": {
             "type": {

@@ -1,16 +1,20 @@
-//! Read machine files and `config.toml`s; combine user + project configs
-//! (CLI config lookup, D26).
+//! Read machine files and `config.toml` files, and combine the user's and
+//! the project's configs (CLI config lookup, D26).
 
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use smllm_core::host::InstructionSource;
-use smllm_core::model::{ActionDef, Config, Machine};
+use smllm_core::{
+    host::InstructionSource,
+    model::{ActionDef, Config, Machine},
+};
 
-use crate::finding::{Finding, Findings, Severity};
-use crate::lower::{Checker, Files, lower, lower_prompt};
-use crate::source::MachineFile;
-use crate::sources::FileSource;
+use crate::{
+    finding::{Finding, Findings, Severity},
+    lower::{Checker, Files, lower, lower_prompt},
+    source::MachineFile,
+    sources::FileSource,
+};
 
 /// Which config a file is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +23,7 @@ pub enum Origin {
     User,
     /// The nearest `.smllm/config.toml`.
     Project,
-    /// `--config` / `SMLLM_CONFIG`: the only one.
+    /// `--config` or `SMLLM_CONFIG`: the only config loaded.
     Explicit,
 }
 
@@ -46,7 +50,7 @@ pub enum Mode {
     Inline,
 }
 
-/// Where a loaded machine lives.
+/// Where a loaded machine comes from, and where its instances are stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MachineSource {
     /// Machine id.
@@ -55,22 +59,22 @@ pub struct MachineSource {
     pub file: PathBuf,
     /// The config that lists it.
     pub config: PathBuf,
-    /// Its instances: that config's `[state] dir`, default `state/` beside
-    /// it (STORE-1).
+    /// The folder of its instances: that config's `[state] dir`, by default
+    /// `state/` beside the config (STORE-1).
     pub state_dir: PathBuf,
 }
 
 /// The combined, lowered config.
 #[derive(Debug, Clone, Default)]
 pub struct Loaded {
-    /// For the engine; machines with errors are left out.
+    /// The config for the engine, without the machines that have errors.
     pub config: Config,
     /// Where each machine came from.
     pub machines: Vec<MachineSource>,
     /// Everything found.
     pub findings: Findings,
     /// Every file the load read or checked, found or not: the configs, their
-    /// machine files, and the prompt files and schemas that those name. The
+    /// machine files, and the prompt files and schemas that those refer to. The
     /// load is stale when any of them changes (the MCP server's cache,
     /// MCP-1).
     pub inputs: Vec<PathBuf>,
@@ -107,7 +111,7 @@ struct MachinesToml {
 }
 
 /// `[state] dir`: where this file's machines keep their instances,
-/// relative to the file (or absolute); default `state` (STORE-1).
+/// relative to the file (or absolute). The default is `state` (STORE-1).
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct StateToml {
@@ -168,9 +172,9 @@ pub fn load_machine_from(
     (machine, findings)
 }
 
-/// [`load_machine_from`], and the other files it read or checked. `prefix`
-/// is the machine file's folder relative to the compiled file
-/// ([`Mode::Inline`]).
+/// [`load_machine_from`], and the other files that it reads or checks. In
+/// [`Mode::Inline`], `prefix` is the machine file's folder relative to the
+/// file read by `smllm compile`.
 fn load_machine_inputs(
     source: &dyn InstructionSource,
     path: &Path,
@@ -213,7 +217,7 @@ fn load_machine_inputs(
             return (None, findings, Vec::new());
         }
     };
-    // Then the whole shape, every problem at once (FMT-6).
+    // Then check the whole shape, and report every problem (FMT-6).
     let mut shape = Checker::new(path, &text);
     crate::shape::check(&mut shape, &doc);
     if shape.findings.has_errors() {
@@ -224,7 +228,7 @@ fn load_machine_inputs(
     let parsed: MachineFile = match serde_json::from_value(doc) {
         Ok(m) => m,
         Err(e) => {
-            // The shape check should have caught it; report what serde says.
+            // The shape check should have caught it. Report what serde says.
             findings.push(finding(Severity::Error, path, None, e.to_string(), "FMT-1"));
             return (None, findings, Vec::new());
         }
@@ -237,7 +241,7 @@ fn load_machine_inputs(
     (machine, findings, files.probed())
 }
 
-/// First line of serde-saphyr's message without its `error: line N column M:`
+/// The first line of serde-saphyr's message without its `error: line N column M:`
 /// prefix. (Unsupported XState keys never reach serde: the shape check
 /// reports them first, with their hint.)
 fn parse_message(full: &str) -> String {
@@ -247,7 +251,8 @@ fn parse_message(full: &str) -> String {
         Some(i) if msg.starts_with("line ") => &msg[i + 2..],
         _ => msg,
     };
-    // serde-saphyr suggests a library option; the author needs the key.
+    // serde-saphyr's message suggests a library option, but the machine's
+    // author needs the key.
     if let Some(rest) = msg.strip_prefix("duplicate mapping key: ") {
         let key = rest.split(", set ").next().unwrap_or(rest);
         return format!("duplicate key `{key}`");
@@ -255,8 +260,9 @@ fn parse_message(full: &str) -> String {
     msg.to_string()
 }
 
-/// Load and combine config files, in order: user then project; the project
-/// wins on a machine id clash, and its `[idle]` replaces the user's (D26).
+/// Load and combine config files in order, the user's then the project's.
+/// A project machine replaces a user machine with the same id, and the
+/// project's `[idle]` replaces the user's (D26).
 // sokf-implements: FMT-5_AC-1
 pub fn load_configs(files: &[ConfigFile], mode: Mode) -> Loaded {
     let mut out = Loaded::default();
@@ -287,7 +293,8 @@ pub fn load_configs(files: &[ConfigFile], mode: Mode) -> Loaded {
                     e.message().to_string(),
                     "CLI-3",
                 ));
-                // It may replace any of the machines so far: use none of them.
+                // This file might replace any machine loaded so far, so use
+                // none of them.
                 let ids: Vec<String> = out.machines.drain(..).map(|m| m.id).collect();
                 out.config.machines.clear();
                 if !ids.is_empty() {
@@ -328,8 +335,8 @@ pub fn load_configs(files: &[ConfigFile], mode: Mode) -> Loaded {
         let mut seen_here: Vec<String> = Vec::new();
         for rel in &parsed.machines.files {
             let file = dir.join(rel);
-            // `rel` as the config wrote it: its folder is the machine's,
-            // relative to the config (D8-22).
+            // `rel` is the machine file's path as the config wrote it, so its
+            // folder is the machine's folder relative to the config (FMT-8).
             let prefix = rel.rsplit_once(['/', '\\']).map_or("", |(p, _)| p);
             let (machine, findings, prompts) =
                 load_machine_inputs(&FileSource, &file, mode, prefix);
@@ -350,9 +357,9 @@ pub fn load_configs(files: &[ConfigFile], mode: Mode) -> Loaded {
                 ));
                 continue;
             }
-            // Instances live in `<state dir>/<id>/`: on a
-            // case-insensitive file system (macOS, Windows) `Dev` and `dev`
-            // would share it.
+            // Instances are stored in `<state dir>/<id>/`: on a
+            // case-insensitive file system, such as on macOS and Windows,
+            // `Dev` and `dev` would share that folder.
             if let Some(other) = seen_here
                 .iter()
                 .find(|o| o.eq_ignore_ascii_case(&machine.id))
@@ -388,7 +395,8 @@ pub fn load_configs(files: &[ConfigFile], mode: Mode) -> Loaded {
                     ),
                     "FMT-7",
                 ));
-                // Replaced in place: config order is kept.
+                // Replace the machine at its index, so that the config order
+                // stays the same.
                 out.machines[i] = source;
                 out.config.machines[i] = machine;
                 continue;
@@ -401,10 +409,11 @@ pub fn load_configs(files: &[ConfigFile], mode: Mode) -> Loaded {
     out
 }
 
-/// A machine file that failed to load may be meant to replace a machine an
-/// earlier config gave: that one is not used in its place, so its id stays
-/// unconfigured (and sessions holding it wait, AGT-10) until the file is
-/// fixed. The id is read from the file's top-level `id:` line.
+/// A machine file that failed to load might be meant to replace a machine
+/// from an earlier config. smllm doesn't use the earlier machine either, so
+/// its id stays unconfigured until the file is fixed, and the sessions that
+/// hold an instance of it wait (AGT-10). The id comes from the file's
+/// top-level `id:` line.
 fn withdraw_replaced(out: &mut Loaded, file: &Path, config: &Path) {
     let Some(id) = declared_id(file) else { return };
     let Some(i) = out

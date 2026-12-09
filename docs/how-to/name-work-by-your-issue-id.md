@@ -78,6 +78,7 @@ Write `[0-9]` rather than `\d` in a pattern. In smllm, `\d` matches every Unicod
        stateMachine (required, one of: dev): The state machine to enter.
        issue (optional): The id param that the list of state machines names for the machine: an existing id or ref continues that instance, and a new ref starts one with it. Omit it to start a new instance.
        state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.
+       cwd (optional): The instance's working directory: absolute, or relative to the session's folder. Omit it to start a new instance in the session's folder, or to keep an existing one's directory.
    </events>
    </smllm>
    ```
@@ -90,6 +91,7 @@ Write `[0-9]` rather than `\d` in a pattern. In smllm, `\d` matches every Unicod
    session sm-nqvfvw · dev › PLAN · issue GH-123
    Arrived by: enter (new issue)
    Params: stateMachine = "dev", issue = "GH-123"
+   Directory: ~/project
    <instructions>
    Read the issue and write a plan.
    </instructions>

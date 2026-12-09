@@ -1,6 +1,7 @@
 //! A string-keyed map kept as a vector sorted by key. `BTreeMap` instantiates
-//! the whole B-tree per value type in the wasm (rust-rules); the engine's maps
-//! hold a handful of entries, where binary search + shifted insert is plenty.
+//! the whole B-tree for each value type in the wasm (the project rules). The
+//! engine's maps contain a few entries, for which a binary search and a
+//! shifted insert are enough.
 
 use crate::prelude::*;
 
@@ -41,7 +42,7 @@ impl<V> SmallMap<V> {
         }
     }
 
-    /// Insert or replace; returns the previous value.
+    /// Insert or replace a value, and return the previous one.
     pub fn insert(&mut self, key: impl Into<String>, value: V) -> Option<V> {
         let key = key.into();
         match self.find(&key) {
@@ -53,7 +54,7 @@ impl<V> SmallMap<V> {
         }
     }
 
-    /// Remove `key`; returns its value.
+    /// Remove `key`, and return its value.
     pub fn remove(&mut self, key: &str) -> Option<V> {
         self.find(key).ok().map(|i| self.entries.remove(i).1)
     }
@@ -63,7 +64,7 @@ impl<V> SmallMap<V> {
         self.find(key).is_ok()
     }
 
-    /// Number of entries.
+    /// The number of entries.
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -73,12 +74,12 @@ impl<V> SmallMap<V> {
         self.entries.is_empty()
     }
 
-    /// Entries in key order.
+    /// The entries, in key order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &V)> {
         self.entries.iter().map(|(k, v)| (k.as_str(), v))
     }
 
-    /// Keys in order.
+    /// The keys, in order.
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.entries.iter().map(|(k, _)| k.as_str())
     }
@@ -106,12 +107,13 @@ impl<V, K: Into<String>> FromIterator<(K, V)> for SmallMap<V> {
 
 #[cfg(feature = "serde")]
 mod serde_impl {
-    use core::fmt;
-    use core::marker::PhantomData;
+    use core::{fmt, marker::PhantomData};
 
-    use serde::de::{MapAccess, Visitor};
-    use serde::ser::SerializeMap;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde::{
+        Deserialize, Deserializer, Serialize, Serializer,
+        de::{MapAccess, Visitor},
+        ser::SerializeMap,
+    };
 
     use super::SmallMap;
     use crate::prelude::*;

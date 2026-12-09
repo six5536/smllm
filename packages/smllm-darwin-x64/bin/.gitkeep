@@ -1,1 +1,1 @@
-The prebuilt smllm binary is added here by release CI (see .github/workflows/release.yml).
+The prebuilt smllm binary is added here by the release build, a task build:release:<runner>:<platform>.

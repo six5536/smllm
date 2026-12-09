@@ -1,15 +1,16 @@
 //! The audit files: one file of JSON lines for each session, in
 //! `audit/` of the user state folder (STORE-5).
 
-use std::fmt::Write as _;
-use std::fs::{self, OpenOptions};
-use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::{
+    fmt::Write as _,
+    fs::{self, OpenOptions},
+    io::Write as _,
+    path::{Path, PathBuf},
+};
 
 use agent_harness_adapter_core::fs as fs_kit;
 use sha2::{Digest, Sha256};
-use smllm_core::host::HostError;
-use smllm_core::record::AuditEntry;
+use smllm_core::{host::HostError, record::AuditEntry};
 
 use super::{other, safe};
 
@@ -39,8 +40,8 @@ pub(crate) fn line(entry: &AuditEntry, reply: &str) -> Result<String, HostError>
     Ok(line)
 }
 
-/// Append `line` to the file at `path` whole. The file is opened to
-/// append, so each write lands at its end, and the line is written while
+/// Append the whole of `line` to the file at `path`. The file is opened to
+/// append, so each write goes to its end, and the line is written while
 /// the file is locked, so that a write that the system splits, or one on a
 /// file system without atomic appends, never interleaves with another
 /// process's line.
@@ -63,7 +64,7 @@ pub(crate) fn append(path: &Path, line: &str) -> Result<(), HostError> {
     written
 }
 
-/// The lines of the audit at `path`; none when it has no file.
+/// The lines of the audit at `path`, or none when there is no file.
 pub(crate) fn read(path: &Path) -> Result<Option<Vec<String>>, HostError> {
     let text = fs_kit::read_text(path).map_err(other)?;
     Ok(text.map(|t| {
@@ -78,9 +79,9 @@ pub(crate) fn read(path: &Path) -> Result<Option<Vec<String>>, HostError> {
 mod tests {
     use super::*;
 
-    // Eight writers, each with its own open file as each process has, append
-    // lines of very different sizes, up to 256 KiB, to one file at once:
-    // every line is read back whole, and none is lost.
+    // Eight writers, each with a separate open file as each process has,
+    // append lines of very different sizes, up to 256 KiB, to one file at the
+    // same time. Every line reads back whole, and none is lost.
     // sokf-tests: STORE-5_AC-2
     #[test]
     fn writers_at_the_same_moment_never_interleave_their_lines() {

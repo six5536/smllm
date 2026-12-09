@@ -1,23 +1,28 @@
-//! The engine's public protocol: `bind`, `view`, `menu`, `fire`,
-//! `fire_as_host`, `stop`, `prompt_submitted` (ENG-1), each call that drives
-//! a session audited (ENG-11).
+//! The engine's public protocol (ENG-1): `bind`, `view`, `call`, `menu`,
+//! `fire`, `fire_as_host`, `stop`, and `prompt_submitted`. The engine audits
+//! each call that drives a session (ENG-11).
 
 #[cfg(feature = "serde")]
 use serde::Serialize;
 
-use crate::engine::audit::{self, Ask};
-use crate::engine::turn::Turn;
-use crate::engine::{ParamValue, idle, machine};
-use crate::host::{Action, Guard, Host, HostError, Matcher};
-use crate::model::{ActionDef, Config, GuardDef, Transition};
-use crate::prelude::*;
-use crate::record::Session;
+use crate::{
+    engine::{
+        ParamValue,
+        audit::{self, Ask},
+        idle, machine,
+        turn::Turn,
+    },
+    host::{Action, Guard, Host, HostError, Matcher},
+    model::{ActionDef, Config, GuardDef, Transition},
+    prelude::*,
+    record::Session,
+};
 
-/// Crockford base32, lower-case: no i, l, o, u.
+/// The Crockford base32 alphabet, in lower case, without i, l, o, and u.
 const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 
-/// An engine failure: not a rejected event (that is a [`Reply`] with
-/// `ok: false`) but a call that could not be served.
+/// An engine failure: a call that the engine couldn't serve. A rejected
+/// event isn't an error, but a [`Reply`] with `ok: false`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     /// No session has this key (AGT-3).
@@ -65,18 +70,19 @@ impl From<HostError> for Error {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize), serde(rename_all = "camelCase"))]
 pub struct Location {
-    /// State machine, or `None` in idle.
+    /// The state machine, or `None` in idle.
     pub machine: Option<String>,
-    /// State.
+    /// The state.
     pub state: Option<String>,
-    /// Instance id.
+    /// The instance id.
     pub instance: Option<String>,
-    /// Instance ref.
+    /// The instance ref.
     #[cfg_attr(feature = "serde", serde(rename = "ref"))]
     pub r#ref: Option<String>,
 }
 
-/// The answer to a call: the agent text, plus where the session ended up.
+/// The answer to a call: the text for the agent, and where the session is
+/// after the call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize), serde(rename_all = "camelCase"))]
 pub struct Reply {
@@ -95,27 +101,28 @@ pub struct Reply {
 pub enum Stop {
     /// Let the turn end.
     Allow,
-    /// Block with this events list.
+    /// Block the end of the turn with this list of events.
     Block(String),
-    /// Already continuing because of a stop hook and still no event: let it
-    /// end, show the list elsewhere (AGT-8).
+    /// The turn already continued because of a stop hook, and the agent
+    /// still fired no event: let the turn end, and show the list elsewhere
+    /// (AGT-8).
     Runaway(String),
 }
 
 /// How a session is bound (ENG-1).
 #[derive(Debug, Clone, Default)]
 pub struct Bind<'s> {
-    /// Harness name (`claude`, `none`).
+    /// The harness's name, such as `claude` or `none`.
     pub harness: &'s str,
     /// The harness's session id, when it has one.
     pub host_session: Option<&'s str>,
-    /// Working directory.
+    /// The working directory.
     pub cwd: &'s str,
-    /// Config files, recorded on the session (STORE-2).
+    /// The config files, recorded on the session (STORE-2).
     pub configs: &'s [String],
 }
 
-/// The engine: a config plus the protocol over a [`Host`].
+/// The engine: a config, and the protocol over a [`Host`].
 #[derive(Debug, Clone)]
 pub struct Engine {
     config: Config,
@@ -150,7 +157,8 @@ impl Engine {
         &self.config
     }
 
-    /// Guard and action kinds this host cannot run (ENG-4, ENG-4).
+    /// The guard and action kinds of the config that `guards` and `actions`
+    /// can't run (ENG-4).
     // sokf-implements: ENG-4_AC-2
     // sokf-implements: ENG-4_AC-1
     pub fn unsupported(&self, guards: &dyn Guard, actions: &dyn Action) -> Vec<String> {
@@ -203,7 +211,7 @@ impl Engine {
 
     // sokf-implements: ENG-4_AC-5
     /// The `json` params with a schema that `matcher` can't check, whose
-    /// values the engine then takes unchecked (ENG-4).
+    /// values the engine then accepts unchecked (ENG-4).
     pub fn unchecked_schemas(&self, matcher: &dyn Matcher) -> Vec<String> {
         if matcher.checks_json() {
             return Vec::new();
@@ -223,7 +231,8 @@ impl Engine {
     }
 
     /// Bind a harness session: reuse its key, or create a session in idle.
-    /// Returns the current entry block (session start / resume / compact).
+    /// Returns the current entry block, for a session start, a resume, or a
+    /// compaction.
     // sokf-implements: ENG-2_AC-1
     pub fn bind(&self, host: &mut Host<'_>, bind: &Bind<'_>) -> Result<Reply, Error> {
         let mut ask = Ask::agent("bind");
@@ -270,17 +279,19 @@ impl Engine {
             .ok_or_else(|| Error::UnknownSession(key.to_string()))
     }
 
-    /// Read-only "where am I": entry block + events list; changes nothing
-    /// (AGT-3) and records no audit entry, for a host that shows a session
-    /// to its user. The agent's own look is [`Engine::call`] with no event.
+    /// Where session `key` is, with its entry block and its list of events,
+    /// for a host that shows a session to its user. Changes nothing (AGT-3),
+    /// and records no audit entry. The agent looks with [`Engine::call`] and
+    /// no event.
     // sokf-implements: AGT-3_AC-1
     // sokf-implements: ENG-11_AC-6
     pub fn view(&self, host: &mut Host<'_>, key: &str) -> Result<Reply, Error> {
         self.show(host, key, true, None)
     }
 
-    /// A tool call (WASM-1): no event is a view, which needs a key; an
-    /// event is fired. Every host maps the agent's tool arguments here.
+    /// Answer a tool call (WASM-1). With no event, show the session, which
+    /// needs a key. With an event, fire it. Every host passes the agent's
+    /// tool arguments to this method.
     // sokf-implements: WASM-1_AC-2
     pub fn call(
         &self,
@@ -299,13 +310,15 @@ impl Engine {
         }
     }
 
-    /// The events list for the current state (the stop hook's text).
+    /// The list of events for the current state, which is the stop hook's
+    /// text.
     pub fn menu(&self, host: &mut Host<'_>, key: &str) -> Result<Reply, Error> {
         self.show(host, key, false, Some(Ask::agent("menu")))
     }
 
-    /// Where session `key` is; in a machine state, with its entry prompts
-    /// when `entry`. Audited when `ask` says what the call was.
+    /// Where session `key` is, and in a machine state, its entry prompts
+    /// when `entry` is true. Records an audit entry when `ask` gives the
+    /// call.
     fn show(
         &self,
         host: &mut Host<'_>,
@@ -331,7 +344,7 @@ impl Engine {
     }
 
     /// Fire `event` with `params` for the agent (AGT-3). With no key, only
-    /// `enter` may bind a new session, for harnesses without hooks (AGT-3).
+    /// `enter` can bind a new session, for harnesses without hooks (AGT-3).
     /// An event that the machine marks with `source: host` is refused: the
     /// host fires it through [`Engine::fire_as_host`]. A host that fires an
     /// event that its agent chose calls this method.
@@ -386,13 +399,15 @@ impl Engine {
         turn.session.last_active = turn.now;
         // Saved with the session by every path that records the event.
         turn.session.blocked = false;
+        turn.session.released = false;
         audit::begin(&mut turn);
         let reply = if turn.session.holding.is_some() {
             machine::fire(&mut turn, params)?
         } else {
             idle::fire(&mut turn, params)?
         };
-        // A rejected keyless call saved no session: no audit to add to.
+        // A rejected keyless call saved no session, so it has no audit to add
+        // to.
         if !(turn.unsaved && !reply.ok) {
             let ask = Ask {
                 source: if as_host { "host" } else { "agent" },
@@ -407,23 +422,45 @@ impl Engine {
         Ok(reply)
     }
 
-    /// The stop hook (AGT-8..6): in a machine state, block with the events
-    /// list unless the agent yielded; idle and unknown sessions may stop.
+    /// Decide the stop hook (AGT-8..6): in a machine state, block with the
+    /// list of events unless the agent yielded. A session in idle, or an
+    /// unknown session, can stop.
     // sokf-implements: AGT-8_AC-1
     // sokf-implements: AGT-8_AC-2
     // sokf-implements: AGT-8_AC-3
+    // sokf-implements: AGT-8_AC-5
     pub fn stop(
         &self,
         host: &mut Host<'_>,
         key: &str,
         stop_hook_active: bool,
     ) -> Result<Stop, Error> {
+        self.stop_from(host, key, stop_hook_active, false)
+    }
+
+    /// Decide a sub-agent's hand-back of its report (`AGT-8`) as
+    /// [`Engine::stop`] decides the stop of an agent that is already
+    /// continuing, because the hand-back ends the sub-agent's turn. A
+    /// hand-back let through as a runaway releases the sub-agent, whose later
+    /// stops then go through until it fires an event or a prompt arrives.
+    // sokf-implements: AGT-8_AC-5
+    pub fn hand_back(&self, host: &mut Host<'_>, key: &str) -> Result<Stop, Error> {
+        self.stop_from(host, key, true, true)
+    }
+
+    fn stop_from(
+        &self,
+        host: &mut Host<'_>,
+        key: &str,
+        stop_hook_active: bool,
+        hand_back: bool,
+    ) -> Result<Stop, Error> {
         let Some(session) = host.store.session(key)? else {
             return Ok(Stop::Allow);
         };
         let mut turn = Turn::new(&self.config, host, session, "");
         audit::begin(&mut turn);
-        let (stop, at) = Self::decide(&mut turn, stop_hook_active)?;
+        let (stop, at) = Self::decide(&mut turn, stop_hook_active, hand_back)?;
         let (outcome, text) = match &stop {
             Stop::Allow => ("allow", ""),
             Stop::Block(t) => ("block", t.as_str()),
@@ -434,22 +471,34 @@ impl Engine {
     }
 
     /// The stop decision for `turn`'s session, and where the session is.
-    fn decide(turn: &mut Turn<'_, '_>, stop_hook_active: bool) -> Result<(Stop, Location), Error> {
+    fn decide(
+        turn: &mut Turn<'_, '_>,
+        stop_hook_active: bool,
+        hand_back: bool,
+    ) -> Result<(Stop, Location), Error> {
         let allow = || Ok((Stop::Allow, Location::default()));
-        if turn.session.may_stop() {
+        // After a hand-back went through, the engine lets the sub-agent's
+        // stops through until it fires an event or starts again. A stop that
+        // is already continuing still goes through as a runaway, with the
+        // events list (AGT-8_AC-3).
+        if turn.session.may_stop() || (turn.session.released && !stop_hook_active) {
             return allow();
         }
         // The runaway release needs both the harness's flag and no event
         // fired since the last block: a fire clears `blocked`.
         let runaway = stop_hook_active && turn.session.blocked;
         // A moved instance is reported once, here, and the session drops to
-        // idle (AGT-10); an unconfigured machine lets the agent stop.
+        // idle (AGT-10). An unconfigured machine lets the agent stop.
         let reply = match machine::held(turn, true)? {
             Ok((m, inst)) => machine::view_held(turn, m, &inst, false),
             Err(machine::Gone::Moved(r)) => *r,
             Err(machine::Gone::Unconfigured(_)) => return allow(),
         };
         if runaway {
+            if hand_back && !turn.session.released {
+                turn.session.released = true;
+                turn.host.store.put_session(&turn.session)?;
+            }
             return Ok((Stop::Runaway(reply.text), reply.location));
         }
         if !turn.session.blocked {
@@ -459,14 +508,16 @@ impl Engine {
         Ok((Stop::Block(reply.text), reply.location))
     }
 
-    /// A user prompt arrived: clear the yielded flag; inject nothing (AGT-8).
+    /// Handle a user prompt: clear the flags yielded, blocked, and released,
+    /// and inject nothing (`AGT-8`).
     // sokf-implements: AGT-8_AC-4
     pub fn prompt_submitted(&self, host: &mut Host<'_>, key: &str) -> Result<(), Error> {
         if let Some(mut s) = host.store.session(key)?
-            && (s.yielded || s.blocked)
+            && (s.yielded || s.blocked || s.released)
         {
             s.yielded = false;
             s.blocked = false;
+            s.released = false;
             host.store.put_session(&s)?;
         }
         Ok(())

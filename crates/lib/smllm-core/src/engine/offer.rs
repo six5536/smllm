@@ -1,48 +1,53 @@
 //! Offered events and their params: what the menu shows and what a call is
-//! checked against (AGT-2, AGT-2, IDLE).
+//! checked against (AGT-2, IDLE).
 
 use smllm_json::ToJson as _;
 
-use crate::host::Matcher;
-use crate::model::{Config, EventDef, Machine, ParamKind, ParamSpec, State};
-use crate::prelude::*;
-use crate::record::Instance;
-use crate::utils::{join, join_with};
+use crate::{
+    host::Matcher,
+    model::{Config, EventDef, Machine, ParamKind, ParamSpec, State},
+    prelude::*,
+    record::Instance,
+    utils::{join, join_with},
+};
 
-/// Built-in event names (AGT-2).
-/// `listPaused` is offered only in idle, when its list was cut short (AGT-9).
-pub const BUILTINS: [&str; 6] = [
+/// The names of the built-in events (AGT-2). `listPaused` is offered only in
+/// idle, when the idle list was cut short (AGT-9), and `changeDirectory` only
+/// in a machine state (AGT-13).
+pub const BUILTINS: [&str; 7] = [
     "enter",
     "resume",
     "pause",
     "unmatched",
     "yield",
     "listPaused",
+    "changeDirectory",
 ];
 
 /// An offered event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offer {
-    /// Event name.
+    /// The event's name.
     pub name: String,
-    /// Guidance.
+    /// The guidance.
     pub description: Option<String>,
-    /// Params.
+    /// The params.
     pub params: Vec<ParamView>,
 }
 
 /// A param as shown and checked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ParamView {
-    /// Name.
+    /// The name.
     pub name: String,
-    /// Required.
+    /// Whether the param is required.
     pub required: bool,
-    /// Allowed values.
+    /// The allowed values.
     pub enum_values: Vec<String>,
-    /// Pattern.
+    /// The pattern.
     pub pattern: Option<String>,
-    /// Prompt.
+    /// The guidance: the state's prompt for the param, or else the param's
+    /// description.
     pub description: Option<String>,
     /// A string, or a JSON value (FMT-10).
     pub kind: ParamKind,
@@ -68,9 +73,9 @@ impl ParamView {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParamValue {
     /// A JSON string, such as a tool call sends. A JSON param takes it as
-    /// that string, and never reads the JSON that it might hold.
+    /// that string, and never reads the JSON that it might contain.
     Str(String),
-    /// Any other JSON value, as its JSON text. Only a JSON param takes one.
+    /// Any other JSON value, as its JSON text. Only a JSON param accepts one.
     Json(String),
     /// Text with no JSON type, such as the `VALUE` of `smllm fire`'s
     /// `KEY=VALUE`. A string param takes it as it is, and a JSON param reads
@@ -91,7 +96,8 @@ impl From<String> for ParamValue {
 }
 
 /// The params of an event whose params are all strings, such as idle's
-/// `enter`: a JSON value that isn't a string is an error that names it.
+/// `enter`: a JSON value that isn't a string is an error that gives the
+/// param's name.
 // sokf-implements: AGT-3_AC-8
 pub(crate) fn text_params(
     event: &str,
@@ -111,7 +117,8 @@ fn not_a_string(event: &str, name: &str) -> String {
     format!("{event} param {name} must be a string")
 }
 
-/// Guidance for a built-in: the machine's override, else `default` (AGT-2).
+/// The guidance for a built-in event: the machine's override, otherwise
+/// `default` (AGT-2).
 // sokf-implements: AGT-2_AC-3
 fn builtin_description(machine: Option<&Machine>, name: &str, default: String) -> Option<String> {
     machine
@@ -120,8 +127,9 @@ fn builtin_description(machine: Option<&Machine>, name: &str, default: String) -
         .or(Some(default))
 }
 
-/// Events offered in a machine state: its `on` events, then the built-ins
-/// (AGT-2). `state` is `None` when the saved state no longer exists (AGT-11).
+/// The events offered in a machine state: its `on` events, then the
+/// built-in events (AGT-2). `state` is `None` when the saved state no
+/// longer exists (AGT-11).
 // sokf-implements: AGT-2_AC-1
 // sokf-implements: AGT-10_AC-8
 pub(crate) fn machine_offers(
@@ -171,22 +179,24 @@ pub(crate) fn machine_offers(
 /// that their guidance uses (AGT-2).
 #[derive(Debug, Clone, Copy)]
 pub struct BuiltinsAt<'a> {
-    /// The state, as `yield` names it, or `None` when the saved state no
-    /// longer exists, which offers no `yield`.
+    /// The state, for the guidance of `yield`, or `None` when the saved state
+    /// no longer exists, in which case `yield` isn't offered.
     pub here: Option<&'a str>,
     /// Whether the state is the fallback state, where `unmatched` returns to
     /// idle.
     pub in_fallback: bool,
-    /// The instance, as `pause` names it, such as `bug BUG-7`.
+    /// The instance, for the guidance of `pause`, such as `bug BUG-7`.
     pub subject: &'a str,
-    /// The state that `resume` returns to, or `None`, which offers no
-    /// `resume`.
+    /// The state that `resume` returns to, or `None`, in which case `resume`
+    /// isn't offered.
     pub back: Option<&'a str>,
 }
 
 /// The built-in events of a machine state that isn't final, in the order
-/// that the agent sees them: `resume`, `yield`, `pause`, and `unmatched`,
-/// each with the machine's guidance or the default (AGT-2).
+/// that the agent sees them: `resume`, `yield`, `pause`, `unmatched`, and
+/// `changeDirectory`, each with the machine's guidance or the default
+/// (AGT-2).
+// sokf-implements: AGT-13_AC-1
 pub fn builtin_offers(machine: &Machine, b: &BuiltinsAt<'_>) -> Vec<Offer> {
     let mut offers = Vec::new();
     if let Some(back) = b.back {
@@ -234,12 +244,29 @@ pub fn builtin_offers(machine: &Machine, b: &BuiltinsAt<'_>) -> Vec<Offer> {
         description: builtin_description(Some(machine), "unmatched", detour),
         params: Vec::new(),
     });
+    offers.push(Offer {
+        name: "changeDirectory".to_string(),
+        description: builtin_description(
+            Some(machine),
+            "changeDirectory",
+            format!("Move the working directory of {}.", b.subject),
+        ),
+        params: vec![ParamView {
+            name: "cwd".to_string(),
+            required: true,
+            description: Some(
+                "The new directory: absolute, or relative to the current one.".to_string(),
+            ),
+            ..ParamView::default()
+        }],
+    });
     offers
 }
 
 /// Whether an agent sees and fires `event` of `machine`: every event but one
 /// that `meta.events` marks with `source: host`. Every path that shows an
-/// agent its events, or takes an event from it, asks this (AGT-2, AGT-3).
+/// agent its events, or takes an event from it, calls this function (AGT-2,
+/// AGT-3).
 pub(crate) fn for_agent(machine: &Machine, event: &str) -> bool {
     !machine.host_only(event)
 }
@@ -258,15 +285,16 @@ pub(crate) fn agent_offers(
 }
 
 // sokf-implements: ENG-6_AC-3
-/// Whether the agent can start `machine`: under a harness, not a machine
-/// that only a host can drive, whose `enter` the engine refuses (ENG-6).
+/// Whether the agent can start `machine`. Under a harness, the agent can't
+/// start a machine that only a host can drive, and the engine refuses its
+/// `enter` (ENG-6).
 pub(crate) fn startable(machine: &Machine, under_harness: bool) -> bool {
     !under_harness || !machine.events.iter().any(|(_, e)| e.host_only)
 }
 
-/// Events offered in idle: `enter`, `resume` when an instance is
-/// interrupted, and `listPaused` when the idle list left some of `paused`
-/// out (AGT-9).
+/// The events offered in idle: `enter`, `resume` when an instance is
+/// interrupted, and `listPaused` when `paused` gives the number of paused
+/// instances, because the idle list left some of them out (AGT-9).
 // sokf-implements: AGT-10_AC-8
 pub(crate) fn idle_offers(
     config: &Config,
@@ -316,10 +344,20 @@ pub(crate) fn idle_offers(
                 ),
                 ..ParamView::default()
             },
+            ParamView {
+                name: "cwd".to_string(),
+                description: Some(
+                    "The instance's working directory: absolute, or relative to the session's \
+                     folder. Omit it to start a new instance in the session's folder, or to keep \
+                     an existing one's directory."
+                        .to_string(),
+                ),
+                ..ParamView::default()
+            },
         ],
     }];
     if ref_params.is_empty() {
-        // No machines, so no id param to name.
+        // With no machines, there is no id param to offer.
         offers[0].params.remove(1);
     }
     if let Some((m, inst)) = interrupted {
@@ -386,8 +424,8 @@ pub(crate) fn check_params(
             (ParamKind::String, ParamValue::Json(_)) => {
                 return Err(not_a_string(&offer.name, &p.name));
             }
-            // A JSON string stays a string: the host can then tell it from
-            // the object that its text might spell.
+            // A JSON string stays a string, so that the host can tell it from
+            // an object written in its text.
             // sokf-implements: AGT-3_AC-9
             (ParamKind::Json, ParamValue::Str(s)) => smllm_json::to_string(s.as_str()),
             (ParamKind::Json, ParamValue::Json(s) | ParamValue::Text(s)) => {
@@ -451,8 +489,8 @@ fn check_schema(
     }
 }
 
-/// A JSON param's value as compact JSON text, or the error that names the
-/// param (FMT-10). The host checks the value against the schema.
+/// A JSON param's value as compact JSON text, or an error that gives the
+/// param's name (FMT-10). The host checks the value against the schema.
 // sokf-implements: AGT-3_AC-6
 // sokf-implements: AGT-3_AC-7
 fn compact_json(event: &str, name: &str, text: &str) -> Result<String, String> {

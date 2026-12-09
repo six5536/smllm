@@ -8,8 +8,10 @@ rust-version.workspace = true
 readme = "README.md"
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 keywords.workspace = true
 categories = ["no-std", "encoding", "parser-implementations"]
 
 [dependencies]
+
+[lints]
+workspace = true

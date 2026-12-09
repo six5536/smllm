@@ -1,17 +1,24 @@
 //! `meta.instance` and `meta.events` (FMT-4, FMT-10, MCP-1, AGT-2).
 
-use smllm_core::model::{EventDef, InstanceSpec, ParamKind, ParamSpec};
-use smllm_core::{BUILTINS, SmallMap};
+use smllm_core::{
+    BUILTINS, SmallMap,
+    model::{EventDef, InstanceSpec, ParamKind, ParamSpec},
+};
 
-use crate::bundle;
-use crate::finding::Severity;
-use crate::lower::actions::{Files, check_fences};
-use crate::lower::checker::{Checker, YPath};
-use crate::source::{EventSource, InstanceMeta, MachineMeta, ParamsSchema, PropSchema};
-use crate::ypath;
+use crate::{
+    bundle,
+    finding::Severity,
+    lower::{
+        actions::{Files, check_fences},
+        checker::{Checker, YPath},
+    },
+    source::{EventSource, InstanceMeta, MachineMeta, ParamsSchema, PropSchema},
+    ypath,
+};
 
-/// Names the `enter` event uses itself (FMT-2).
-const ENTER_PARAMS: [&str; 2] = ["stateMachine", "state"];
+/// The param names used by the `enter` event itself (FMT-2).
+// sokf-implements: FMT-2_AC-2
+const ENTER_PARAMS: [&str; 3] = ["stateMachine", "state", "cwd"];
 
 /// The compiled pattern, or an error finding when it is not a valid regex.
 pub(crate) fn valid_pattern(
@@ -91,7 +98,8 @@ pub(crate) fn is_name(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// `meta.events` → event defs (FMT-4); built-ins may set only guidance (AGT-2).
+/// `meta.events` → event defs (FMT-4). A built-in event can change only its
+/// description (AGT-2).
 // sokf-implements: FMT-4_AC-2
 // sokf-implements: AGT-2_AC-3
 pub(crate) fn lower_events(

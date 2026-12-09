@@ -60,7 +60,7 @@ states:
 
    ```console
    $ smllm fire enter --param stateMachine=fix --json
-   {"ok":true,"session":"sm-rpnmhe","location":{"machine":"fix","state":"TRIAGE","instance":"i-bzj1bm","ref":null},"text":"<smllm>\nsession sm-rpnmhe · fix › TRIAGE · bug i-bzj1bm\nArrived by: enter (new bug)\nParams: stateMachine = \"fix\"\n<instructions>\nWrite a test that reproduces the bug, then fire reproduced with the bug's id.\n</instructions>\n</smllm>\n"}
+   {"ok":true,"session":"sm-rpnmhe","location":{"machine":"fix","state":"TRIAGE","instance":"i-bzj1bm","ref":null},"text":"<smllm>\nsession sm-rpnmhe · fix › TRIAGE · bug i-bzj1bm\nArrived by: enter (new bug)\nParams: stateMachine = \"fix\"\nDirectory: ~/project\n<instructions>\nWrite a test that reproduces the bug, then fire reproduced with the bug's id.\n</instructions>\n</smllm>\n"}
    ```
 
    In a script, keep the key and hand the text to the agent:
@@ -75,7 +75,7 @@ states:
 
    ```console
    $ smllm fire --session sm-rpnmhe reproduced --param bugId=BUG-7 --json
-   {"ok":true,"session":"sm-rpnmhe","location":{"machine":"fix","state":"FIX","instance":"i-bzj1bm","ref":"BUG-7"},"text":"<smllm>\nsession sm-rpnmhe · fix › FIX · bug BUG-7\nArrived by: reproduced from TRIAGE\nParams: bugId = \"BUG-7\"\n<instructions>\nChange the code until the test passes, then fire fixed.\n</instructions>\n</smllm>\n"}
+   {"ok":true,"session":"sm-rpnmhe","location":{"machine":"fix","state":"FIX","instance":"i-bzj1bm","ref":"BUG-7"},"text":"<smllm>\nsession sm-rpnmhe · fix › FIX · bug BUG-7\nArrived by: reproduced from TRIAGE\nParams: bugId = \"BUG-7\"\nDirectory: ~/project\n<instructions>\nChange the code until the test passes, then fire fixed.\n</instructions>\n</smllm>\n"}
    ```
 
 3. Check the exit code of each run. smllm exits with `1` when it refuses the event, and the reply says why and lists the events that the state offers:
@@ -84,7 +84,8 @@ states:
    $ smllm fire --session sm-rpnmhe reproduced --param bugId=BUG-8
    <smllm>
    session sm-rpnmhe · fix › FIX · bug BUG-7
-   error: reproduced is not offered here (offered: fixed, yield, pause, unmatched)
+   Directory: ~/project
+   error: reproduced is not offered here (offered: fixed, yield, pause, unmatched, changeDirectory)
    Fire one event: smllm({ session: "sm-rpnmhe", event, params })
    <events>
    - fixed: Fire after the test passes.
@@ -92,6 +93,8 @@ states:
        note (optional): What you are waiting for.
    - pause: Put bug BUG-7 aside and return to idle.
    - unmatched: The request fits none of these; handle it from idle, then resume.
+   - changeDirectory: Move the working directory of bug BUG-7.
+       cwd (required): The new directory: absolute, or relative to the current one.
    </events>
    </smllm>
    [exit 1]
@@ -111,6 +114,7 @@ states:
    $ smllm session show sm-rpnmhe
    <smllm>
    session sm-rpnmhe · fix › FIX · bug BUG-7
+   Directory: ~/project
    <instructions>
    Change the code until the test passes, then fire fixed.
    </instructions>
@@ -121,6 +125,8 @@ states:
        note (optional): What you are waiting for.
    - pause: Put bug BUG-7 aside and return to idle.
    - unmatched: The request fits none of these; handle it from idle, then resume.
+   - changeDirectory: Move the working directory of bug BUG-7.
+       cwd (required): The new directory: absolute, or relative to the current one.
    </events>
    </smllm>
    ```

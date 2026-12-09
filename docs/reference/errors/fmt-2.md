@@ -43,10 +43,10 @@ Each message has its own cause:
 - The machine has no final state, so its instances never complete. This finding is only information, because a machine can run for ever on purpose.
 - A final state sets `meta.fallback: true`.
 - More than one state sets `meta.fallback: true`.
-- A state handles a built-in event, such as `yield` or `pause`, under `on`. smllm handles the built-in events `enter`, `resume`, `pause`, `unmatched`, `yield`, and `listPaused` itself.
+- A state handles a built-in event, such as `yield` or `pause`, under `on`. smllm handles the built-in events `enter`, `resume`, `pause`, `unmatched`, `yield`, `listPaused`, and `changeDirectory` itself.
 - The last transition of a list has a `guard`. When every guard fails, the event matches no transition.
-- `meta.instance.ref.param` is `stateMachine` or `state`, the names of the params of `enter`.
-- An event declares a param named `stateMachine` or `state`.
+- `meta.instance.ref.param` is `stateMachine`, `state`, or `cwd`, the names of the params of `enter`.
+- An event declares a param named `stateMachine`, `state`, or `cwd`.
 - An event declares a param with the name of the ref param, but no transition on the event has a `setRef` action, so the param never sets the ref.
 - A state has an `invoke`, but handles no event of `source: host` under `on`, so the host can't fire the result of the work.
 - A final state has an `invoke`.

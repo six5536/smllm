@@ -7,6 +7,6 @@ smllm runs state machines that guide your work. Everything smllm says is fenced 
 - Pass the session key shown in every smllm header on every call.
 - To stop and ask the user something, fire `yield` first, then end your turn.
 - To see where you are and what you can fire, call smllm with no event.
-- Only the main agent calls smllm. Never pass the session key to subagents.
+- Use only the session key that smllm gave you, and never pass it to another agent. A sub-agent uses the key from its own start block, not a key from its parent's conversation.
 
 To see where you are, call with { session } alone. To fire an event, call with { session, event, params }. params is an object of strings, except that a param that the events list shows as a JSON value takes any JSON value.

@@ -1,17 +1,22 @@
-//! Instances on disk: a shelf per status,
-//! `<machine>/active/`, `interrupted/`, `paused/` and `done/` (completed),
-//! each ref in a marker file under `<machine>/refs/`, and each history in
+//! Instances on disk: a shelf for each status, `<machine>/active/`,
+//! `interrupted/`, `paused/`, and `done/` (completed), each ref in a marker
+//! file under `<machine>/refs/`, and each history in
 //! `<machine>/history/<id>.jsonl`. The layout is the index: a count is a
 //! listing, the idle list reads only the newest paused files, and a ref is
-//! one file, however much history `done/` keeps (AGT-10). Reads never write;
-//! a write creates the folders it needs.
+//! one file, however much history `done/` keeps (AGT-10). Reads never
+//! write, and a write creates the folders that it needs.
 
-use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs::{self, OpenOptions},
+    path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
+};
 
-use smllm_core::host::HostError;
-use smllm_core::record::{Instance, Status};
+use smllm_core::{
+    host::HostError,
+    record::{Instance, Status},
+};
 
 use super::{other, read_json, read_json_why, safe, write};
 
@@ -29,7 +34,7 @@ pub(super) fn history_path(dir: &Path, id: &str) -> PathBuf {
     dir.join(HISTORY).join(format!("{}.jsonl", safe(id)))
 }
 
-/// The directory an instance with `status` lives in.
+/// The directory that contains each instance with `status`.
 fn shelf(status: Status) -> &'static str {
     match status {
         Status::Active => ACTIVE,
@@ -43,8 +48,15 @@ fn file_name(id: &str) -> String {
     format!("{}.json", safe(id))
 }
 
-/// Run `f` holding the machine's lock (`<machine>/.lock`).
+/// Held with every machine's file lock, because on some file systems, such
+/// as NFS on Linux, a file lock belongs to the process and doesn't exclude
+/// the MCP server's other threads, which run the calls of other sessions.
+static IN_PROCESS: Mutex<()> = Mutex::new(());
+
+/// Run `f` while this process has the machine's lock (`<machine>/.lock`),
+/// and no other thread of the process has any machine's lock.
 fn locked<T>(dir: &Path, f: impl FnOnce() -> Result<T, HostError>) -> Result<T, HostError> {
+    let _thread = IN_PROCESS.lock().unwrap_or_else(PoisonError::into_inner);
     fs::create_dir_all(dir).map_err(other)?;
     let lock = OpenOptions::new()
         .create(true)
@@ -58,15 +70,15 @@ fn locked<T>(dir: &Path, f: impl FnOnce() -> Result<T, HostError>) -> Result<T, 
     result
 }
 
-/// Instance `id` and where it is: every shelf in turn, then the live ones
-/// again, since a status change moves a file without the reader's lock (a
-/// reopen from `done/` back to a live shelf, a pause from `active/` to
-/// `paused/`). On a case-insensitive file system `I-X.json` opens
-/// `i-x.json`: only the exact id counts.
+/// Instance `id` and the path of its file. The search tries every shelf in
+/// turn, then the live shelves again, because a status change moves a file
+/// without the reader's lock, as a reopen from `done/` back to a live shelf
+/// or a pause from `active/` to `paused/` does. On a case-insensitive file
+/// system `I-X.json` opens `i-x.json`, so only the exact id counts.
 pub(super) fn find(dir: &Path, id: &str) -> Result<Option<(PathBuf, Instance)>, HostError> {
     let name = file_name(id);
-    // Too long for a file name: no stored id (they are generated and short),
-    // but a ref looked up as an id can be.
+    // A name too long for a file name is no stored id, because smllm
+    // generates short ids, but a ref looked up as an id can be that long.
     if name.len() > 255 {
         return Ok(None);
     }
@@ -79,23 +91,24 @@ pub(super) fn find(dir: &Path, id: &str) -> Result<Option<(PathBuf, Instance)>, 
     Ok(None)
 }
 
-/// Longest ref marker name, before `.json`; longer ones are cut and end in
-/// a hash.
+/// The longest name of a ref marker, before `.json`. A longer name is cut
+/// and ends in a hash.
 const MAX_MARKER: usize = 120;
 
 /// The marker file of `r#ref`: a bucket of `ref → id` entries, named by
-/// the ref folded to lower case, so refs that differ only in case share a
-/// bucket rather than silently one file on macOS and Windows. A name over
-/// [`MAX_MARKER`] bytes is cut and suffixed with the ref's FNV-1a hash; the
-/// empty ref's is `~`.
+/// the ref folded to lower case, so that refs that differ only in case
+/// share a bucket on every system, rather than share one file without
+/// notice on macOS and Windows. A name over [`MAX_MARKER`] bytes is cut and
+/// ends in the ref's FNV-1a hash. The name of the empty ref's marker is
+/// `~`.
 fn marker(dir: &Path, r#ref: &str) -> PathBuf {
     let mut name = safe(r#ref).to_ascii_lowercase();
     if name.is_empty() {
-        // The empty ref (no pattern forbids it): `safe` never yields `~`.
+        // The empty ref, which no pattern forbids. `safe` never gives `~`.
         name.push('~');
     } else if name.len() > MAX_MARKER {
-        let hash = r#ref.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        let hash = r#ref.bytes().fold(0xCBF2_9CE4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3)
         });
         name.truncate(MAX_MARKER - 17);
         name.push_str(&format!("~{hash:016x}"));
@@ -122,10 +135,11 @@ fn add_ref(dir: &Path, r#ref: &str, id: &str) -> Result<(), HostError> {
     write(&path, &serde_json::to_string(&bucket).map_err(other)?)
 }
 
-/// The instance whose ref is `r#ref`: its marker names it, and it has the
-/// ref (a marker left by a failed write names one that does not). Markers
-/// are derived from the instances, which hold their refs: an unreadable one
-/// costs a scan, never an error.
+/// The instance whose ref is `r#ref`: the instance that the ref's marker
+/// lists, if that instance has the ref. A marker left by a failed write can
+/// list an instance that doesn't. The markers are derived from the
+/// instances, which contain their refs, so an unreadable marker costs a
+/// scan, never an error.
 pub(super) fn by_ref(dir: &Path, r#ref: &str) -> Result<Option<Instance>, HostError> {
     let bucket: Option<Bucket> = match read_json(&marker(dir, r#ref)) {
         Ok(b) => b,
@@ -144,7 +158,8 @@ pub(super) fn by_ref(dir: &Path, r#ref: &str) -> Result<Option<Instance>, HostEr
         .filter(|i| i.r#ref.as_deref() == Some(r#ref)))
 }
 
-/// Marker files that cannot be read, with why: `validate` reports them.
+/// The marker files that can't be read, with the reason for each, which
+/// `validate` reports.
 pub(super) fn unreadable_markers(dir: &Path) -> Vec<(PathBuf, String)> {
     let Ok(rd) = fs::read_dir(dir.join(REFS)) else {
         return Vec::new();
@@ -158,7 +173,8 @@ pub(super) fn unreadable_markers(dir: &Path) -> Vec<(PathBuf, String)> {
     out
 }
 
-/// The readable instances of one shelf, and the unreadable files with why.
+/// Add the readable instances of one shelf, and its unreadable files with
+/// the reason for each, to `out`.
 fn scan_shelf(dir: &Path, out: &mut (Vec<Instance>, Vec<(PathBuf, String)>)) {
     let Ok(rd) = fs::read_dir(dir) else {
         return;
@@ -176,7 +192,7 @@ fn scan_shelf(dir: &Path, out: &mut (Vec<Instance>, Vec<(PathBuf, String)>)) {
     }
 }
 
-/// Every instance file of every shelf (`None`), or of the shelf that holds
+/// Every instance file of every shelf (`None`), or of the shelf for
 /// `status`, sorted by id.
 pub(super) fn scan(dir: &Path, status: Option<Status>) -> (Vec<Instance>, Vec<(PathBuf, String)>) {
     let mut out = (Vec::new(), Vec::new());
@@ -192,7 +208,8 @@ pub(super) fn scan(dir: &Path, status: Option<Status>) -> (Vec<Instance>, Vec<(P
         }
     }
     out.0.sort_by(|a, b| a.id.cmp(&b.id));
-    // An instance moving shelves while they are read may be seen on two.
+    // An instance that moves between shelves while they are read can appear
+    // on two of them.
     out.0.dedup_by(|a, b| a.id == b.id);
     out.1.sort();
     out
@@ -224,9 +241,10 @@ pub(super) fn count(dir: &Path, status: Status) -> usize {
 }
 
 /// The `limit` most recently updated instances with `status`, newest first,
-/// ties by label. A file is written whenever its instance is, so its time
-/// tracks `updated`: only the newest files are read, plus any whose time
-/// ties with the last one kept (a coarse clock), then ordered by `updated`.
+/// with ties ordered by label. A file is written whenever its instance is,
+/// so its time follows `updated`. Only the newest files are read, and any
+/// file whose time ties with that of the last one kept, as happens with a
+/// coarse clock. The instances read are then ordered by `updated`.
 pub(super) fn recent(dir: &Path, status: Status, limit: usize) -> Vec<Instance> {
     let files = listing(&dir.join(shelf(status)));
     let mut read = Vec::new();
@@ -247,10 +265,11 @@ pub(super) fn recent(dir: &Path, status: Status, limit: usize) -> Vec<Instance> 
     read
 }
 
-/// Save `instance` (AGT-10, AGT-10): the version follows the stored one; a
-/// new ref is free (no other instance has it as its ref or its id) and gets
-/// its marker; the file is written where it is, then renamed to its shelf,
-/// so it is never missing and never in both.
+/// Save `instance` (AGT-10). The version must follow the stored one. A new
+/// ref must be free, which means that no other instance has it as its ref
+/// or its id, and the ref gets its marker. The file is written where it is,
+/// then renamed to its shelf, so that it is never missing and never on both
+/// shelves.
 // sokf-implements: STORE-3_AC-1
 // sokf-implements: AGT-10_AC-4
 pub(super) fn put(dir: &Path, instance: &Instance) -> Result<(), HostError> {

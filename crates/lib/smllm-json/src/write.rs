@@ -1,7 +1,6 @@
 //! Values → JSON text, byte-identical to serde_json's compact output.
 
-use alloc::string::String;
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 use core::fmt::Write as _;
 
 use crate::JsonValue;
@@ -20,9 +19,10 @@ pub fn to_string<T: ToJson + ?Sized>(value: &T) -> String {
 }
 
 // sokf-implements: JSON-3_AC-1
-/// A JSON string, escaped as serde_json does: `"` and `\`, the short forms
-/// `\b \t \n \f \r`, other control characters as lowercase `\u00xx`;
-/// everything else (DEL and non-ASCII included) as is.
+/// Write `s` as a JSON string, escaped as serde_json escapes it: `"` and
+/// `\`, the short forms `\b \t \n \f \r`, and other control characters as
+/// lowercase `\u00xx`. Everything else, DEL and non-ASCII included, stays as
+/// is.
 pub fn write_str(out: &mut String, s: &str) {
     out.push('"');
     let mut run = 0;
@@ -33,9 +33,9 @@ pub fn write_str(out: &mut String, s: &str) {
             0x08 => "\\b",
             b'\t' => "\\t",
             b'\n' => "\\n",
-            0x0c => "\\f",
+            0x0C => "\\f",
             b'\r' => "\\r",
-            0..=0x1f => "",
+            0..=0x1F => "",
             _ => continue,
         };
         out.push_str(&s[run..i]);
@@ -44,7 +44,7 @@ pub fn write_str(out: &mut String, s: &str) {
             const HEX: &[u8; 16] = b"0123456789abcdef";
             out.push_str("\\u00");
             out.push(char::from(HEX[usize::from(b >> 4)]));
-            out.push(char::from(HEX[usize::from(b & 0xf)]));
+            out.push(char::from(HEX[usize::from(b & 0xF)]));
         } else {
             out.push_str(short);
         }
@@ -59,8 +59,8 @@ pub struct ObjectWriter<'a> {
     first: bool,
 }
 
-/// Start an object in `out`; add fields with [`ObjectWriter::field`], then
-/// [`ObjectWriter::end`] it.
+/// Start an object in `out`. Add fields with [`ObjectWriter::field`], then
+/// close the object with [`ObjectWriter::end`].
 pub fn object(out: &mut String) -> ObjectWriter<'_> {
     out.push('{');
     ObjectWriter { out, first: true }
@@ -177,8 +177,9 @@ impl ToJson for JsonValue {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use alloc::vec;
+
+    use super::*;
 
     #[test]
     fn strings_escape_as_serde_json_does() {

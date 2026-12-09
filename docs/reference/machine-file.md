@@ -41,7 +41,7 @@ One state.
 | `description` | string |  | The state's description. |
 | `type` | `atomic` or `final` |  | The state's type. A `final` state completes the instance. `atomic`: An ordinary state, the default. `final`: A state that completes the instance. |
 | `meta` | object |  | smllm's data for the state. |
-| `entry` | [action](#actions), or a list of them |  | The actions that run when the state is entered. Without a prompt among them, smllm shows the prompt file `enter-<STATE>.md`, if it exists. The action `setRef` can be written as its bare name. |
+| `entry` | [action](#actions), or a list of them |  | The actions that run when the state is entered. Without a prompt among them, smllm shows the prompt file `enter-<STATE>.md`, if it exists. At a `resume`, or at an `enter` that continues an instance at its saved state, smllm shows only the prompts again. The action `setRef` can be written as its bare name. |
 | `exit` | [action](#actions), or a list of them |  | The actions that run when the state is left. The action `setRef` can be written as its bare name. |
 | `on` | map of ([transition](#transitions), or a list of them) |  | The transitions for each event. A transition can be written as the name of its target state. |
 | `always` | [transition](#transitions), or a list of them |  | Transitions without an event. smllm leaves a state with `always` at once. A transition can be written as the name of its target state. |
@@ -110,7 +110,7 @@ It needs `params`, an object with these keys:
 | --- | ---- | -------- | ----------- |
 | `run` | string or list of strings | yes | A string that a shell runs, or a list of a program and its arguments, run without a shell. String: A string that `sh -c` runs, or `cmd /C` on Windows. List of strings: A program and its arguments, run without a shell. |
 | `timeoutSecs` | integer |  | The time limit in seconds. The default is 60. |
-| `cwd` | string |  | The working directory, relative to the machine file. The default is the session's working directory. |
+| `cwd` | string |  | The working directory: an absolute path, or a path relative to the instance's working directory. In the path, `${machineDir}` gives the folder of the machine file. The default is the instance's working directory. |
 
 ### `type: setRef`
 
@@ -175,11 +175,11 @@ It needs `params`, an object with these keys:
 | --- | ---- | -------- | ----------- |
 | `run` | string or list of strings | yes | A string that a shell runs, or a list of a program and its arguments, run without a shell. String: A string that `sh -c` runs, or `cmd /C` on Windows. List of strings: A program and its arguments, run without a shell. |
 | `timeoutSecs` | integer |  | The time limit in seconds. The default is 60. |
-| `cwd` | string |  | The working directory, relative to the machine file. The default is the session's working directory. |
+| `cwd` | string |  | The working directory: an absolute path, or a path relative to the instance's working directory. In the path, `${machineDir}` gives the folder of the machine file. The default is the instance's working directory. |
 
 ### `type: visits`
 
-Passes when `state` has been entered at least `atLeast` times.
+Passes when `state` has been entered at least `atLeast` times. smllm counts no new entry at a `resume`, or at an `enter` that continues an instance at its saved state.
 
 It needs `params`, an object with these keys:
 

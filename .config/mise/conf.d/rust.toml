@@ -1,0 +1,119 @@
+# The tasks were tried with mise 2026.11.4, the release pinned by setup-tools and the
+# dev container.
+min_version = "2026.11.4"
+
+[settings]
+idiomatic_version_file_enable_tools = ["rust"]
+
+[env]
+RUST_NIGHTLY = "nightly-2026-11-05"
+
+[tools]
+cargo-binstall = "1.26.2"
+"cargo:cargo-nextest" = "0.9.151"
+"cargo:cargo-llvm-cov" = "0.9.1"
+"cargo:cargo-deny" = "0.20.2"
+# sccache is for CI, where only the environment turns it on, never .cargo/config.toml.
+# The dev container pins its own sccache in mise's system config, so that sccache works
+# in every directory.
+sccache = "0.19.0"
+
+[tasks."audit:rust"]
+hide = true
+run = "cargo deny check advisories"
+
+# A test task with --coverage, such as `mise run test --coverage`, runs this task after
+# its tests. The task prints the line coverage of each crate of the workspace, counted
+# over the crate's own lines alone, and writes the HTML report. It leaves out each crate
+# that sets `[package.metadata.coverage] skip = true` in its Cargo.toml.
+[tasks."coverage:report:rust"]
+hide = true
+run = "node .config/mise/scripts/rust-coverage-report.mts"
+
+[tasks."setup:dev:rust"]
+hide = true
+run = "rustup toolchain install $RUST_NIGHTLY --profile minimal --component rustfmt,llvm-tools-preview"
+
+[tasks."format:write:rust"]
+hide = true
+run = "cargo +$RUST_NIGHTLY fmt --all"
+
+[tasks."format:check:rust"]
+hide = true
+run = "cargo +$RUST_NIGHTLY fmt --all -- --check"
+
+[tasks."lint:check:rust"]
+hide = true
+run = "node .config/mise/scripts/rust-every-feature.mts clippy --all-targets -- -D warnings"
+
+# Checks the licenses, the bans, and the sources of the dependencies. cargo-deny reads
+# them from the manifests and Cargo.lock, without a build.
+[tasks."lint:check:rust-deny"]
+hide = true
+run = "cargo deny check licenses bans sources"
+
+[tasks."lint:check:rust-lints"]
+hide = true
+run = "node .config/mise/scripts/rust-lints-check.mts"
+
+[tasks."lint:fix:rust"]
+hide = true
+run = "node .config/mise/scripts/rust-every-feature.mts clippy --all-targets --fix --allow-dirty --allow-staged"
+
+# The tiers of the tests. A test of the CI tier is ignored and is in a module named
+# ci_only, and a test of the local tier is in a module named local_only. The default
+# filter of .config/nextest.toml leaves out both modules from every other run, because a
+# test of the CI tier can fail on a developer's machine, and CI skips a test of the local
+# tier. Each tier builds with every feature, and with --coverage it runs the same tests
+# through cargo-llvm-cov, on a build that counts lines.
+[tasks."test:fast:rust"]
+hide = true
+run = "node .config/mise/scripts/rust-tests.mts fast"
+
+[tasks."test:fast:rust-scripts"]
+hide = true
+run = "node .config/mise/scripts/pack-tests.mts @six5536/rust .config/mise/scripts/rust-lints-check.test.mts .config/mise/scripts/rust-coverage-report.test.mts .config/mise/scripts/rust-tests.test.mts .config/mise/scripts/rust-every-feature.test.mts .config/mise/scripts/rust-publish.test.mts"
+
+[tasks."test:slow:rust"]
+hide = true
+run = "node .config/mise/scripts/rust-tests.mts slow"
+
+# Runs the doc tests, which nextest doesn't run, with the crates and the features of the
+# other tiers, so that the doc tests share the build of the tests.
+[tasks."test:doc:rust"]
+hide = true
+run = "node .config/mise/scripts/rust-every-feature.mts test --doc"
+
+[tasks."test:ci:rust"]
+hide = true
+run = "node .config/mise/scripts/rust-tests.mts ci"
+
+[tasks."test:local:rust"]
+hide = true
+run = "node .config/mise/scripts/rust-tests.mts local"
+
+[tasks."docs:check:rust"]
+hide = true
+env = { RUSTDOCFLAGS = "-D warnings" }
+run = "node .config/mise/scripts/rust-every-feature.mts doc --no-deps --locked"
+
+[tasks."version:set:rust"]
+hide = true
+usage = 'arg "<version>"'
+run = 'node .config/mise/scripts/rust-version.mts set "${usage_version?}"'
+
+[tasks."version:list:rust"]
+hide = true
+run = "node .config/mise/scripts/rust-version.mts list"
+
+[tasks."publish:rust"]
+hide = true
+run = "node .config/mise/scripts/rust-publish.mts"
+
+[tasks."rust:publish:needed"]
+hide = true
+run = "node .config/mise/scripts/rust-publish.mts needed"
+
+[tasks."prune:rust"]
+hide = true
+run = "node .config/mise/scripts/rust-prune.mts"

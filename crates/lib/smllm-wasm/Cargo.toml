@@ -7,7 +7,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 keywords.workspace = true
 categories = ["wasm"]
 publish = false
@@ -19,3 +18,11 @@ crate-type = ["cdylib", "rlib"]
 smllm-core = { workspace = true, features = ["json"] }
 wasm-bindgen.workspace = true
 smllm-json.workspace = true
+
+[lints]
+workspace = true
+
+# The Node.js tests of packages/smllm-wasm test this crate, so the Rust coverage
+# leaves it out.
+[package.metadata.coverage]
+skip = true

@@ -1,17 +1,19 @@
-//! Open a page in the default web browser: the program that `BROWSER`
-//! names, or else the platform's opener (CLI-8).
+//! Open a page in the default web browser: the program set by `BROWSER`,
+//! or else the platform's opener (CLI-8).
 
-use std::ffi::OsString;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::Duration,
+};
 
 use wait_timeout::ChildExt as _;
 
 use crate::error::{Error, Result};
 
-/// How long the opener has to fail before smllm takes it to have started
-/// the browser, which some openers run until it closes.
+/// How long the opener has to fail before smllm assumes that it started
+/// the browser. Some openers run until the browser closes.
 const WAIT: Duration = Duration::from_secs(5);
 
 /// The command that opens `page`: `BROWSER PAGE` when `BROWSER` is set and
@@ -39,8 +41,8 @@ fn opener(browser: Option<OsString>, page: &Path) -> Command {
 #[cfg(windows)]
 fn windows_start(page: &Path) -> Command {
     use std::os::windows::process::CommandExt as _;
-    // `cmd` never undoes the standard library's quoting, so the line goes raw;
-    // a Windows path can't hold a `"`.
+    // `cmd` never undoes the standard library's quoting, so the line is
+    // passed raw. A Windows path can't contain a `"`.
     let mut c = Command::new("cmd");
     c.raw_arg(format!(
         "/C start \"\" \"{}\"",

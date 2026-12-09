@@ -9,9 +9,9 @@
 
 <!-- sokf:links -->
 
-[sokf:schema-error-reference]: /docs/schemas/error-reference.md
-[sokf:schema-explanation]: /docs/schemas/explanation.md
-[sokf:schema-front-page]: /docs/schemas/front-page.md
-[sokf:schema-how-to]: /docs/schemas/how-to.md
-[sokf:schema-reference]: /docs/schemas/reference.md
-[sokf:schema-tutorial]: /docs/schemas/tutorial.md
+[sokf:schema-error-reference]: /docs/schemas/error-reference.schema.md
+[sokf:schema-explanation]: /docs/schemas/explanation.schema.md
+[sokf:schema-front-page]: /docs/schemas/front-page.schema.md
+[sokf:schema-how-to]: /docs/schemas/how-to.schema.md
+[sokf:schema-reference]: /docs/schemas/reference.schema.md
+[sokf:schema-tutorial]: /docs/schemas/tutorial.schema.md

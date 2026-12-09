@@ -5,16 +5,19 @@
 //! the same size and modification time, and still missing when they were
 //! missing. A load is saved only when every one of those files is clearly
 //! older than the load, the rule that git uses for its index ("racy git"), so
-//! a later edit, even within the same timestamp tick, gets a newer time.
-//! Only clean loads are saved: a load with findings is redone each time, so
-//! it reports them as before. Every failure to read or write the cache falls
-//! back to a fresh load.
+//! that a later edit, even within the same timestamp tick, gives the file a
+//! newer time. Only clean loads are saved: a load with findings runs again
+//! each time, so that it reports them as before. After every failure to read
+//! or write the cache, smllm loads the files afresh.
 
-use std::fs;
-use std::hash::{Hash, Hasher};
-use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::{
+    fs,
+    hash::{Hash, Hasher},
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime},
+};
 
+use agent_harness_adapter_core::fs as fs_kit;
 use serde::{Deserialize, Serialize};
 use smllm_core::model::Config;
 use smllm_format::{ConfigFile, Loaded, MachineSource, Mode, load_configs};
@@ -22,11 +25,12 @@ use smllm_format::{ConfigFile, Loaded, MachineSource, Mode, load_configs};
 use crate::paths;
 
 /// How much older than the load a file's time must be for the load to be
-/// saved: covers a file system clock that differs from the process's (a VM or
-/// network share) as well as a coarse timestamp.
+/// saved. The margin allows for a file system clock that differs from the
+/// process's, as on a VM or a network share, and for a coarse timestamp.
 const RACY: Duration = Duration::from_secs(2);
 
-/// A file's size and modification time; `None` when it is missing.
+/// A file's size and modification time, or `None` when the file is
+/// missing.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Stamp {
     path: PathBuf,
@@ -45,7 +49,8 @@ impl Stamp {
     }
 }
 
-/// Where a saved machine lives: [`MachineSource`] on disk.
+/// Where a saved machine came from: [`MachineSource`] in the form saved on
+/// disk.
 #[derive(Serialize, Deserialize)]
 struct Source {
     id: String,
@@ -57,8 +62,8 @@ struct Source {
 /// One saved load.
 #[derive(Serialize, Deserialize)]
 struct Saved {
-    /// The version and the binary that wrote it: another build may compile
-    /// the machines differently.
+    /// The version and the binary that wrote the load, because another
+    /// build might compile the machines differently.
     version: String,
     binary: Stamp,
     /// The config files loaded, in order.
@@ -69,8 +74,8 @@ struct Saved {
     machines: Vec<Source>,
 }
 
-/// The load of `files` to run them: the saved one when nothing it depends on
-/// changed, else a fresh load, saved when it is clean.
+/// The load of `files` to run them: the saved one when nothing that it
+/// depends on changed, else a fresh load, which is saved when it is clean.
 pub fn load(files: &[ConfigFile]) -> Loaded {
     let Some(at) = cache_file(files) else {
         return load_configs(files, Mode::Run);
@@ -89,8 +94,8 @@ pub fn load(files: &[ConfigFile]) -> Loaded {
         );
         return loaded;
     }
-    // The time is taken before reading, so a file written during the load is
-    // too recent to save.
+    // The time is taken before the load reads any file, so that a file
+    // written during the load is too recent to save.
     let built = SystemTime::now();
     let loaded = load_configs(files, Mode::Run);
     if let Some(binary) = binary {
@@ -99,7 +104,7 @@ pub fn load(files: &[ConfigFile]) -> Loaded {
     loaded
 }
 
-/// The cache file of `files`: one for each list of configs.
+/// The cache file of `files`, one for each list of configs.
 fn cache_file(files: &[ConfigFile]) -> Option<PathBuf> {
     if files.is_empty() {
         return None;
@@ -144,14 +149,11 @@ fn save(at: &Path, files: &[ConfigFile], binary: Stamp, built: SystemTime, loade
     let Ok(text) = serde_json::to_vec(&saved) else {
         return;
     };
-    // Written aside and renamed, so a concurrent run reads the old file or
-    // the new one, never half of one.
-    let Some(dir) = at.parent() else { return };
-    let tmp = dir.join(format!(".{}.tmp", std::process::id()));
-    let ok = fs::create_dir_all(dir).is_ok() && fs::write(&tmp, text).is_ok();
-    if !ok || fs::rename(&tmp, at).is_err() {
-        fs::remove_file(&tmp).ok();
-    }
+    // Write to a temporary file and rename it, so that a concurrent run
+    // reads the old file or the new one, never half of one. The temporary
+    // file's name is unique to each write, because the MCP server's calls
+    // in parallel can save the same load from two threads.
+    let _ = fs_kit::write_atomic(at, text);
 }
 
 /// Whether two loads give the same runtime.
@@ -186,8 +188,9 @@ impl From<Source> for MachineSource {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use smllm_format::Origin;
+
+    use super::*;
 
     fn machine(id: &str, description: &str) -> String {
         format!(
@@ -227,16 +230,17 @@ mod tests {
         };
         let fresh = || load_configs(&files, Mode::Run);
 
-        // A file newer than the margin: the load is not saved.
+        // A file within the margin of the load's time: the load isn't saved.
         save(&at, &files, binary_now(), SystemTime::now(), &fresh());
         assert!(!at.exists());
-        // Old files: saved, then read back the same as a fresh load.
+        // With old files, the load is saved, and reads back the same as a
+        // fresh load.
         age();
         save(&at, &files, binary_now(), SystemTime::now(), &fresh());
         let saved = read(&at, &files, &binary_now()).expect("saved");
         assert_eq!(saved.config, fresh().config);
-        // A changed size or time, another binary, or other configs: not
-        // current.
+        // A changed size or time, another binary, or other configs make the
+        // saved load out of date.
         fs::write(&m, machine("m", "bbbb")).unwrap();
         assert!(read(&at, &files, &binary_now()).is_none());
         fs::write(&m, machine("m", "aaa")).unwrap();
@@ -246,7 +250,7 @@ mod tests {
         assert!(read(&at, &files, &binary_now()).is_some());
         assert!(read(&at, &files, &binary).is_none());
         assert!(read(&at, &[], &binary_now()).is_none());
-        // A load with findings is not saved.
+        // A load with findings isn't saved.
         fs::remove_file(&at).unwrap();
         fs::write(&m, "id: m\n").unwrap();
         age();

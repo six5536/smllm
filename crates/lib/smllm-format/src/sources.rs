@@ -4,8 +4,7 @@
 //! prompt file at run time, so a host writes one implementation for both
 //! (FMT-11).
 
-use std::collections::HashMap;
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 use smllm_core::host::InstructionSource;
 
@@ -26,7 +25,7 @@ impl InstructionSource for FileSource {
 
 // sokf-implements: FMT-6_AC-3
 /// Why a file can't be read, in words, without its path, which the finding
-/// names, and without the operating system's error code.
+/// gives, and without the operating system's error code.
 pub fn io_reason(e: &std::io::Error) -> String {
     match e.kind() {
         std::io::ErrorKind::InvalidData => "it isn't UTF-8 text".to_string(),
@@ -34,10 +33,10 @@ pub fn io_reason(e: &std::io::Error) -> String {
     }
 }
 
-/// Files held in memory, for a host that keeps its machines elsewhere, such
+/// Files kept in memory, for a host that keeps its machines elsewhere, such
 /// as in a database. A path is `/`-separated, and the source reads
 /// `machines/../schemas/plan.json` as `schemas/plan.json`, so the loader's
-/// relative paths find the files that the host inserted.
+/// relative paths find the files inserted by the host.
 #[derive(Debug, Default, Clone)]
 pub struct MemorySource {
     files: HashMap<String, String>,
@@ -65,7 +64,7 @@ impl InstructionSource for MemorySource {
 }
 
 /// `path` with `/` between its parts, without `.` parts, and with each `..`
-/// part taking away the part before it. A leading `/` stays, and a `..`
+/// part removing the part before it. A leading `/` stays, and a `..`
 /// with no part before it stays too.
 fn normal(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();

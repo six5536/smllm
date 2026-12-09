@@ -1,17 +1,15 @@
-//! The one error: what went wrong, and where.
+//! The crate's only error type: what went wrong, and where.
 
-use alloc::boxed::Box;
-use alloc::format;
-use alloc::string::String;
+use alloc::{boxed::Box, format, string::String};
 use core::fmt;
 
-/// A parse or conversion failure. [`Error::path`] names the field that
-/// failed (`machines[0].states[2].name`); a parse failure names the byte
+/// A parse or conversion failure. [`Error::path`] gives the field that
+/// failed (`machines[0].states[2].name`). A parse failure gives the byte
 /// offset in its message instead.
 ///
-/// Boxed: every conversion returns `Result<T, Error>`, and a one-pointer
-/// error keeps those results small to move (8.8 KB less wasm than two
-/// inline strings).
+/// The error is boxed because every conversion returns `Result<T, Error>`,
+/// and a one-pointer error keeps those results small to move: the wasm
+/// build is 8.8 KB smaller than with two inline strings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error(Box<Inner>);
 
@@ -81,8 +79,9 @@ impl fmt::Display for Error {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use alloc::string::ToString;
+
+    use super::*;
 
     #[test]
     fn paths_read_outside_in() {

@@ -7,12 +7,14 @@ use agent_harness_adapter_core::fs::write_atomic;
 use serde_json::{Value, json};
 use smllm_core::model::{ActionDef, Machine};
 
-use crate::cli::GraphArgs;
-use crate::error::{Error, Result};
-use crate::output::{self, EXIT_OK};
-use crate::paths;
-use crate::picture::{self, guard_label, state_edges as edges};
-use crate::runtime::Runtime;
+use crate::{
+    cli::GraphArgs,
+    error::{Error, Result},
+    output::{self, EXIT_OK},
+    paths,
+    picture::{self, guard_label, state_edges as edges},
+    runtime::Runtime,
+};
 
 fn text(m: &Machine) -> String {
     let mut out = format!("{} (initial {})\n", m.id, m.initial);
@@ -143,7 +145,7 @@ pub fn graph(args: &GraphArgs, explicit: Option<&Path>) -> Result<u8> {
     Ok(EXIT_OK)
 }
 
-/// A new folder in the temporary folder, for the page that `--open` opens.
+/// A new folder in the temporary folder, for the page opened by `--open`.
 fn temp_folder() -> Result<PathBuf> {
     let base = std::env::temp_dir();
     for attempt in 0..100u64 {
@@ -185,7 +187,8 @@ fn png_paths(file: &Path, ids: &[&str]) -> Vec<PathBuf> {
 // sokf-implements: CLI-8_AC-7
 // sokf-implements: CLI-8_AC-8
 /// `--open`, `--html FILE`, and `--png FILE`: build every output first, open
-/// the browser on a page of its own, and then write the files.
+/// the browser on a copy of the page in a new temporary folder, and then
+/// write the files.
 fn pictures(args: &GraphArgs, machines: &[&Machine]) -> Result<u8> {
     if machines.is_empty() {
         return Err(Error::msg("no state machine to draw"));

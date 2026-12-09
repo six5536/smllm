@@ -1,30 +1,23 @@
 [workspace]
-resolver = "2"
-members = [
-  "crates/app/*",
-  "crates/lib/*",
-]
-# Without this a bare `cargo build` fails with "the workspace has no members".
-default-members = [
-  "crates/app/smllm",
-  "crates/lib/smllm-core",
-  "crates/lib/smllm-format",
-]
+resolver = "3"
+members = ["crates/*/*"]
+# A bare `cargo build` builds the CLI and the libraries that it links, and
+# leaves out the WebAssembly bindings, which scripts/build-wasm.mjs builds.
+default-members = ["crates/app/smllm", "crates/lib/smllm-core", "crates/lib/smllm-format"]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 authors = ["six5536 <10079653+six5536@users.noreply.github.com>"]
 edition = "2024"
 rust-version = "1.98.1"
 readme = "README.md"
-license = "MIT"
+license = "Elastic-2.0"
 repository = "https://github.com/six5536/smllm"
-homepage = "https://github.com/six5536/smllm"
 keywords = ["cli", "llm", "agent", "state-machine", "xstate"]
 categories = ["command-line-utilities"]
 
 [workspace.dependencies]
-# External dependencies (alphabetical)
+# External dependencies
 bgi-stroked-fonts = { version = "0.2", default-features = false, features = ["sans"] }
 clap = { version = "4.6", features = ["derive"] }
 clap_complete = "4.6"
@@ -35,14 +28,23 @@ etcetera = "0.11"
 getrandom = "0.4"
 regex = "1.13"
 resvg = { version = "0.49", default-features = false }
-rmcp = { version = "3.4", default-features = false, features = ["server", "macros", "transport-io"] }
+rmcp = { version = "3.4", default-features = false, features = [
+  "server",
+  "macros",
+  "transport-io",
+] }
 schemars = "1.2"
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
 serde-saphyr = "1.3"
 serde_json = { version = "1.0", features = ["preserve_order"] }
 sha2 = { version = "0.11", default-features = false }
 thiserror = "2.0"
-tokio = { version = "1.53", default-features = false, features = ["rt", "macros", "io-std"] }
+tokio = { version = "1.53", default-features = false, features = [
+  "rt",
+  "macros",
+  "io-std",
+  "sync",
+] }
 toml = "1.1"
 toml_edit = "0.25"
 wait-timeout = "0.2"
@@ -54,26 +56,43 @@ insta = "1.47"
 proptest = "1.11"
 
 # Internal crates
-agent-harness-adapter-core = "0.1"
-smllm-core = { path = "crates/lib/smllm-core", version = "0.8.0", default-features = false }
-smllm-format = { path = "crates/lib/smllm-format", version = "0.8.0" }
-smllm-json = { path = "crates/lib/smllm-json", version = "0.8.0" }
+agent-harness-adapter-core = "0.7"
+smllm-core = { path = "crates/lib/smllm-core", version = "0.9.0", default-features = false }
+smllm-format = { path = "crates/lib/smllm-format", version = "0.9.0" }
+smllm-json = { path = "crates/lib/smllm-json", version = "0.9.0" }
 
-# Release builds of the native CLI optimise for speed: opt-level 2 runs as
-# fast as 3 and builds a smaller binary.
+[workspace.lints.rust]
+unsafe_code = "deny"
+# cargo-llvm-cov sets the `coverage_nightly` cfg when a test task runs with
+# --coverage, on nightly. This setting declares the cfg as expected, so that no
+# toolchain warns that it is unknown.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage_nightly)"] }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+# smllm turns the pedantic group on in a later issue, which fixes its findings.
+pedantic = { level = "allow", priority = -1 }
+module_name_repetitions = "allow"
+struct_excessive_bools = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+similar_names = "allow"
+
+# The release profile optimises the build for speed.
 [profile.release]
-opt-level = 2
-strip = true  # strip debug info and symbols
-lto = true  # full link-time optimization across all crates
-panic = "abort"  # no unwinding overhead
-codegen-units = 1  # single codegen unit → better optimization
+opt-level = 2 # level 3 adds little speed for a longer build, and "z" suits only a WebAssembly build
+strip = true # strip the debug information and symbols
+lto = true # optimise at link time across all the crates
+panic = "abort" # abort on a panic, without the cost of unwinding
+codegen-units = 1 # build one code generation unit, so the compiler can optimise across the whole crate
 
-# The wasm build optimises for size (scripts/build-wasm.mjs selects it)
+# The WebAssembly build, which scripts/build-wasm.mjs selects, optimises for size.
 [profile.wasm]
 inherits = "release"
 opt-level = "z"
 
-# The release build with symbols, for a profiler such as callgrind
+# The release build with symbols, for a profiler such as callgrind.
 [profile.profiling]
 inherits = "release"
 strip = false
@@ -82,4 +101,13 @@ debug = "line-tables-only"
 [profile.test]
 opt-level = 0
 debug = 0
-split-debuginfo = "unpacked"  # For macOS
+split-debuginfo = "unpacked" # on macOS, the linker skips dsymutil, which makes linking faster
+
+# The test profile optimises the dependencies of the tests, but not the workspace
+# crates. The tests and property tests call the dependencies, such as the parsers and
+# the regular expression engine, hundreds of times, so the dependencies build at
+# opt-level 2 instead of 0. Cargo builds them only once. After a change to a
+# workspace crate, Cargo rebuilds only that crate, which builds quickly because it
+# isn't optimised.
+[profile.test.package."*"]
+opt-level = 2

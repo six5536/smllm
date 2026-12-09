@@ -60,6 +60,7 @@ states:
    session sm-nqvfvw · fix › TRIAGE · bug BUG-7
    Arrived by: enter (new bug)
    Params: stateMachine = "fix", bugId = "BUG-7"
+   Directory: ~/project
    <instructions>
    Write a test that reproduces the bug, then fire reproduced with the bug's id.
    </instructions>
@@ -87,6 +88,7 @@ states:
        stateMachine (required, one of: fix): The state machine to enter.
        bugId (optional): The id param that the list of state machines names for the machine: an existing id or ref continues that instance, and a new ref starts one with it. Omit it to start a new instance.
        state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.
+       cwd (optional): The instance's working directory: absolute, or relative to the session's folder. Omit it to start a new instance in the session's folder, or to keep an existing one's directory.
    </events>
    </smllm>
    ```
@@ -120,9 +122,10 @@ states:
    ```console
    $ smllm fire --session sm-nqvfvw enter --param stateMachine=fix --param bugId=BUG-7
    <smllm>
-   session sm-nqvfvw · fix › TRIAGE (visit 2) · bug BUG-7
+   session sm-nqvfvw · fix › TRIAGE · bug BUG-7
    Arrived by: enter
    Params: stateMachine = "fix", bugId = "BUG-7"
+   Directory: ~/project
    <instructions>
    Write a test that reproduces the bug, then fire reproduced with the bug's id.
    </instructions>
@@ -133,7 +136,7 @@ states:
 
    ```console
    $ smllm fire --session sm-nqvfvw pause --json
-   {"ok":true,"session":"sm-nqvfvw","location":{"machine":null,"state":null,"instance":null,"ref":null},"text":"<smllm>\nsession sm-nqvfvw · idle\nPaused bug BUG-7 at TRIAGE.\nState machines:\n- fix: Fix a bug, from a test that reproduces it to the fix.\n    bug id param bugId (pattern: ^BUG-[0-9]+$): The bug's id, such as BUG-7.\n    starts at: TRIAGE; entry points: TRIAGE\nPaused:\n- bug BUG-7 (fix) at TRIAGE\nFire one event: smllm({ session: \"sm-nqvfvw\", event, params })\n<events>\n- enter: Start a new instance of a state machine, or continue one.\n    stateMachine (required, one of: fix): The state machine to enter.\n    bugId (optional): The id param that the list of state machines names for the machine: an existing id or ref continues that instance, and a new ref starts one with it. Omit it to start a new instance.\n    state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.\n</events>\n</smllm>\n"}
+   {"ok":true,"session":"sm-nqvfvw","location":{"machine":null,"state":null,"instance":null,"ref":null},"text":"<smllm>\nsession sm-nqvfvw · idle\nPaused bug BUG-7 at TRIAGE.\nState machines:\n- fix: Fix a bug, from a test that reproduces it to the fix.\n    bug id param bugId (pattern: ^BUG-[0-9]+$): The bug's id, such as BUG-7.\n    starts at: TRIAGE; entry points: TRIAGE\nPaused:\n- bug BUG-7 (fix) at TRIAGE\nFire one event: smllm({ session: \"sm-nqvfvw\", event, params })\n<events>\n- enter: Start a new instance of a state machine, or continue one.\n    stateMachine (required, one of: fix): The state machine to enter.\n    bugId (optional): The id param that the list of state machines names for the machine: an existing id or ref continues that instance, and a new ref starts one with it. Omit it to start a new instance.\n    state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.\n    cwd (optional): The instance's working directory: absolute, or relative to the session's folder. Omit it to start a new instance in the session's folder, or to keep an existing one's directory.\n</events>\n</smllm>\n"}
    ```
 
    Then the agent of the other session enters the bug, as in step 4. From the shell, `smllm fire enter` without `--session` starts a new session, as a second agent would:
@@ -141,9 +144,10 @@ states:
    ```console
    $ smllm fire enter --param stateMachine=fix --param bugId=BUG-7
    <smllm>
-   session sm-6yv68n · fix › TRIAGE (visit 3) · bug BUG-7
+   session sm-6yv68n · fix › TRIAGE · bug BUG-7
    Arrived by: enter
    Params: stateMachine = "fix", bugId = "BUG-7"
+   Directory: ~/project
    <instructions>
    Write a test that reproduces the bug, then fire reproduced with the bug's id.
    </instructions>
@@ -156,9 +160,9 @@ states:
 
    ```console
    $ smllm fire --session sm-6yv68n reproduced --param bugId=BUG-7 --json
-   {"ok":true,"session":"sm-6yv68n","location":{"machine":"fix","state":"FIX","instance":"i-ex2bq1","ref":"BUG-7"},"text":"<smllm>\nsession sm-6yv68n · fix › FIX · bug BUG-7\nArrived by: reproduced from TRIAGE\nParams: bugId = \"BUG-7\"\n<instructions>\nChange the code until the test passes, then fire fixed.\n</instructions>\n</smllm>\n"}
+   {"ok":true,"session":"sm-6yv68n","location":{"machine":"fix","state":"FIX","instance":"i-ex2bq1","ref":"BUG-7"},"text":"<smllm>\nsession sm-6yv68n · fix › FIX · bug BUG-7\nArrived by: reproduced from TRIAGE\nParams: bugId = \"BUG-7\"\nDirectory: ~/project\n<instructions>\nChange the code until the test passes, then fire fixed.\n</instructions>\n</smllm>\n"}
    $ smllm fire --session sm-6yv68n fixed --json
-   {"ok":true,"session":"sm-6yv68n","location":{"machine":null,"state":null,"instance":null,"ref":null},"text":"<smllm>\nsession sm-6yv68n · fix › DONE · bug BUG-7\nArrived by: fixed from FIX\n<instructions>\nSummarise the cause of the bug and the fix.\n</instructions>\nCompleted bug BUG-7. You are now in idle.\nState machines:\n- fix: Fix a bug, from a test that reproduces it to the fix.\n    bug id param bugId (pattern: ^BUG-[0-9]+$): The bug's id, such as BUG-7.\n    starts at: TRIAGE; entry points: TRIAGE\nFire one event: smllm({ session: \"sm-6yv68n\", event, params })\n<events>\n- enter: Start a new instance of a state machine, or continue one.\n    stateMachine (required, one of: fix): The state machine to enter.\n    bugId (optional): The id param that the list of state machines names for the machine: an existing id or ref continues that instance, and a new ref starts one with it. Omit it to start a new instance.\n    state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.\n</events>\n</smllm>\n"}
+   {"ok":true,"session":"sm-6yv68n","location":{"machine":null,"state":null,"instance":null,"ref":null},"text":"<smllm>\nsession sm-6yv68n · fix › DONE · bug BUG-7\nArrived by: fixed from FIX\nDirectory: ~/project\n<instructions>\nSummarise the cause of the bug and the fix.\n</instructions>\nCompleted bug BUG-7. You are now in idle.\nState machines:\n- fix: Fix a bug, from a test that reproduces it to the fix.\n    bug id param bugId (pattern: ^BUG-[0-9]+$): The bug's id, such as BUG-7.\n    starts at: TRIAGE; entry points: TRIAGE\nFire one event: smllm({ session: \"sm-6yv68n\", event, params })\n<events>\n- enter: Start a new instance of a state machine, or continue one.\n    stateMachine (required, one of: fix): The state machine to enter.\n    bugId (optional): The id param that the list of state machines names for the machine: an existing id or ref continues that instance, and a new ref starts one with it. Omit it to start a new instance.\n    state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.\n    cwd (optional): The instance's working directory: absolute, or relative to the session's folder. Omit it to start a new instance in the session's folder, or to keep an existing one's directory.\n</events>\n</smllm>\n"}
    $ smllm instance list
    fix  BUG-7 (i-ex2bq1)  DONE  completed
    ```
@@ -168,17 +172,18 @@ states:
    ```console
    $ smllm fire --session sm-6yv68n enter --param stateMachine=fix --param bugId=BUG-7 --param state=TRIAGE
    <smllm>
-   session sm-6yv68n · fix › TRIAGE (visit 4) · bug BUG-7
+   session sm-6yv68n · fix › TRIAGE (visit 2) · bug BUG-7
    Arrived by: enter (reopened from DONE)
    Params: stateMachine = "fix", bugId = "BUG-7", state = "TRIAGE"
    Reopened bug BUG-7 at TRIAGE.
+   Directory: ~/project
    <instructions>
    Write a test that reproduces the bug, then fire reproduced with the bug's id.
    </instructions>
    </smllm>
    ```
 
-   The bug keeps its history and its visits, and `TRIAGE` counts its fourth visit, because each `enter` that continues or reopens the bug is a visit of its state.
+   The bug keeps its history and its visits, and the header shows the second visit of `TRIAGE`, because a reopen enters the state again. An `enter` that continues the bug, as in steps 4 and 5, returns the bug to the visit that it left, and adds no visit.
 
 ## Troubleshooting
 

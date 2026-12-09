@@ -87,6 +87,7 @@ states:
    session sm-nqvfvw · plan › PLAN · instance i-0ekd6p
    Arrived by: enter (new instance)
    Params: stateMachine = "plan"
+   Directory: ~/project
    <instructions>
    Write a plan, then fire planned with it.
    </instructions>
@@ -103,6 +104,7 @@ states:
    ```text
    <smllm>
    session sm-nqvfvw · plan › PLAN · instance i-0ekd6p
+   Directory: ~/project
    Fire one event: smllm({ session: "sm-nqvfvw", event, params })
    <events>
    - planned: Fire with the plan, after you write it.
@@ -111,6 +113,8 @@ states:
        note (optional): What you are waiting for.
    - pause: Put instance i-0ekd6p aside and return to idle.
    - unmatched: The request fits none of these; handle it from idle, then resume.
+   - changeDirectory: Move the working directory of instance i-0ekd6p.
+       cwd (required): The new directory: absolute, or relative to the current one.
    </events>
    </smllm>
    ```
@@ -121,6 +125,7 @@ states:
    $ smllm fire --session sm-nqvfvw planned --param 'plan={"steps": []}'
    <smllm>
    session sm-nqvfvw · plan › PLAN · instance i-0ekd6p
+   Directory: ~/project
    error: planned param plan doesn't match its schema. At /steps: [] has less than 1 item
    Fire one event: smllm({ session: "sm-nqvfvw", event, params })
    <events>
@@ -130,6 +135,8 @@ states:
        note (optional): What you are waiting for.
    - pause: Put instance i-0ekd6p aside and return to idle.
    - unmatched: The request fits none of these; handle it from idle, then resume.
+   - changeDirectory: Move the working directory of instance i-0ekd6p.
+       cwd (required): The new directory: absolute, or relative to the current one.
    </events>
    </smllm>
    [exit 1]
@@ -143,6 +150,7 @@ states:
    session sm-nqvfvw · plan › WORK · instance i-0ekd6p
    Arrived by: planned from PLAN
    Params: plan = {"steps":["Write a test that fails","Fix the parser"]}
+   Directory: ~/project
    <instructions>
    Carry out the plan, one step at a time.
    </instructions>

@@ -1,17 +1,21 @@
 //! The PNG picture of a machine: its diagram under its ID, the text drawn as
 //! strokes, rendered by resvg at twice its size (CLI-8).
 
-use resvg::tiny_skia::{Pixmap, Transform};
-use resvg::usvg::{Options, Tree};
+use resvg::{
+    tiny_skia::{Pixmap, Transform},
+    usvg::{Options, Tree},
+};
 use smllm_core::model::Machine;
 
-use crate::error::{Error, Result};
-use crate::picture::svg;
+use crate::{
+    error::{Error, Result},
+    picture::svg,
+};
 
-/// The longest side of a picture drawn at twice its size; a larger one is
-/// drawn at its own size.
+/// The longest side of a picture drawn at twice its size. A picture that
+/// would be larger at twice its size is drawn at its original size.
 const DOUBLE_UP_TO: f64 = 8192.0;
-/// The longest side of a picture.
+/// The longest side that a picture can have.
 const MAX_SIDE: f64 = 16384.0;
 
 /// The PNG bytes of the diagram of `m`, without its details.

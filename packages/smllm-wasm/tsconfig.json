@@ -1,5 +1,5 @@
 {
-  // The package's TypeScript, compiled by `npm run build:wasm` into dist/.
+  // The package's TypeScript, compiled by `mise run build:wasm` into dist/.
   // The wasm-bindgen output under wasm/ must exist first.
   "compilerOptions": {
     "target": "es2022",

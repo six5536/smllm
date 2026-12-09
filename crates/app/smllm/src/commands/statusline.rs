@@ -1,17 +1,21 @@
 //! `smllm statusline`: where a session is, as a coloured row or JSON, for a
-//! harness status line (STL). Never fails loudly: a non-zero exit would blank
-//! Claude Code's whole status line.
+//! harness status line (STL). The command always exits with code 0, because
+//! a non-zero exit would blank Claude Code's whole status line.
 
-use std::io::{IsTerminal as _, Read as _};
-use std::path::{Path, PathBuf};
+use std::{
+    io::{IsTerminal as _, Read as _},
+    path::{Path, PathBuf},
+};
 
 use smllm_core::{Error as EngineError, SessionStatus};
 
-use crate::cli::{ColorChoice, StatuslineArgs};
-use crate::commands::hook::bound_key;
-use crate::error::{Error, Result};
-use crate::output::{self, EXIT_OK};
-use crate::runtime::Runtime;
+use crate::{
+    cli::{ColorChoice, StatuslineArgs},
+    commands::hook::bound_key,
+    error::{Error, Result},
+    output::{self, EXIT_OK},
+    runtime::Runtime,
+};
 
 /// The setup skill, installed by harness part `statusline` and shipped in the
 /// plugin (STL-3).
@@ -21,7 +25,8 @@ pub const SKILL: &str = include_str!("../skills/smllm-statusline/SKILL.md");
 const HINT: &str = "note: smllm is not in your Claude Code status line; \
                     ask Claude to add it (skill smllm-statusline)";
 
-/// `smllm statusline`: the row, `--json` object, or nothing; always exit 0.
+/// `smllm statusline`: print the row or nothing, or with `--json` an
+/// object, and always exit with code 0.
 // sokf-implements: STL-1_AC-1
 // sokf-implements: STL-1_AC-2
 // sokf-implements: STL-5_AC-1
@@ -43,7 +48,7 @@ pub fn statusline(args: &StatuslineArgs) -> Result<u8> {
 }
 
 /// The session to show: `--session`, else the one bound to the status JSON's
-/// `session_id` on stdin; `None` when there is none (STL-1).
+/// `session_id` on stdin, or `None` when there is none (STL-1).
 // sokf-implements: STL-1_AC-3
 // sokf-implements: STL-1_AC-4
 fn current(session: Option<&str>) -> Result<Option<SessionStatus>> {
@@ -51,11 +56,12 @@ fn current(session: Option<&str>) -> Result<Option<SessionStatus>> {
         Some(k) => k.to_string(),
         None => {
             let mut stdin = String::new();
-            // Run by hand without a pipe: nothing to read, nothing to show.
+            // A run by hand without a pipe has nothing to read, and so
+            // nothing to show.
             if !std::io::stdin().is_terminal() {
                 let _ = std::io::stdin().read_to_string(&mut stdin);
             }
-            // Claude Code's status JSON; anything else has no session.
+            // Claude Code's status JSON. Any other input has no session.
             let input: serde_json::Value = serde_json::from_str(&stdin).unwrap_or_default();
             match bound_key("claude", input["session_id"].as_str())? {
                 Some(k) => k,
@@ -128,7 +134,7 @@ pub(crate) fn row(s: &SessionStatus, color: bool) -> String {
 }
 
 /// The setup hint, unless the first `statusLine` found in `settings` calls
-/// `smllm statusline`, itself or in a file it names (STL-3).
+/// `smllm statusline`, directly or in a file given in its command (STL-3).
 // sokf-implements: STL-3_AC-2
 pub(crate) fn hint(settings: &[PathBuf], home: &Path) -> Option<&'static str> {
     let command = settings.iter().find_map(|p| {

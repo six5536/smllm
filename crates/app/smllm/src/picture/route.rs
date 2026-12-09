@@ -1,23 +1,23 @@
 //! The routes of a layout's edges: ports spread along each side of a box,
-//! a lane of its own for each edge that moves sideways between two rows, and
+//! a separate lane for each edge that moves sideways between two rows, and
 //! rounded corners of one radius (CLI-8).
 
 use std::fmt::Write as _;
 
-use crate::picture::layout::{
-    LABEL_GAP, LOOP_OUT, Layout, MARGIN, Node, Pt, Rect, START, Spec, label_size,
+use crate::picture::{
+    layout::{LABEL_GAP, LOOP_OUT, Layout, MARGIN, Node, Pt, Rect, START, Spec, label_size},
+    side::{self, Side},
 };
-use crate::picture::side::{self, Side};
 
 /// The space between two lanes, and between a lane and a row.
 const LANE: f64 = 7.0;
-/// The least space between two rows.
+/// The minimum space between two rows.
 const ROW_GAP: f64 = 16.0;
 /// The radius of a corner.
 const RADIUS: f64 = 9.0;
 
-/// The height of each row: its tallest node, and at least 18 for a row of
-/// labels.
+/// The height of each row: the height of its tallest node, and at least 18
+/// for a row of labels.
 fn row_heights(nodes: &[Node], n_rows: usize) -> Vec<f64> {
     let mut h = vec![0.0_f64; n_rows];
     for n in nodes {
@@ -135,8 +135,9 @@ pub(crate) fn geometry(spec: &Spec, nodes: &[Node], n_rows: usize, parts: &Parts
             }
         }
     }
-    // A label that a route enters and leaves on the same side: the label of
-    // an edge between two states of one row, which the route wraps.
+    // Whether the route enters and leaves a label on the same side, as for
+    // the label of an edge between two states of one row, which the route
+    // goes around.
     let dip = |p: usize, i: usize| {
         let path = &paths[p];
         let n = &nodes[path[i]];
@@ -158,8 +159,9 @@ pub(crate) fn geometry(spec: &Spec, nodes: &[Node], n_rows: usize, parts: &Parts
             nodes[path[i]].x
         }
     };
-    // Each sideways step gets a lane of its own in the gap below its upper row,
-    // ordered so that steps in one direction cross each other least.
+    // Each sideways step gets a separate lane in the gap below its upper row,
+    // with the lanes ordered so that steps in one direction cross each other
+    // least.
     let mut jogs: Vec<Jog> = Vec::new();
     for (p, path) in paths.iter().enumerate() {
         for i in 0..path.len() - 1 {
@@ -198,7 +200,7 @@ pub(crate) fn geometry(spec: &Spec, nodes: &[Node], n_rows: usize, parts: &Parts
         lane.insert((j.path, j.step), count[j.row]);
         count[j.row] += 1;
     }
-    // The rows from the top, each gap tall enough for its lanes.
+    // Place the rows from the top, with each gap tall enough for its lanes.
     let mut ys = Vec::with_capacity(n_rows);
     let mut y = MARGIN;
     for r in 0..n_rows {

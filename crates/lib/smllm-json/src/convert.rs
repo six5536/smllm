@@ -1,12 +1,10 @@
 //! [`JsonValue`] → typed values, with serde's rules for struct fields.
 
-use alloc::format;
-use alloc::string::String;
-use alloc::vec::Vec;
+use alloc::{format, string::String, vec::Vec};
 
 use crate::{Error, JsonValue, parse};
 
-/// A value that reads itself from a parsed tree.
+/// A type whose values can be read from a parsed tree.
 pub trait FromJson: Sized {
     /// Read `Self` from `value`, taking it apart.
     fn from_json(value: JsonValue) -> Result<Self, Error>;
@@ -17,7 +15,7 @@ pub fn from_str<T: FromJson>(text: &str) -> Result<T, Error> {
     T::from_json(parse(text)?)
 }
 
-/// `result`, its error one field further out.
+/// `result`, with its error's path one field further out.
 fn in_field<T>(result: Result<T, Error>, key: &str) -> Result<T, Error> {
     result.map_err(|e| e.in_field(key))
 }
@@ -29,9 +27,9 @@ fn expected(what: &str, found: &JsonValue) -> Error {
 
 // sokf-implements: JSON-2_AC-5
 /// An object's fields, taken out one by one by name, with serde's derive
-/// rules: a required field must be there, a default field may be missing
+/// rules: a required field must be there, a default field can be missing
 /// (`Option` fields are default fields), a field given twice is an error,
-/// and fields nobody takes are ignored.
+/// and the fields that no call takes are ignored.
 pub struct Fields(Vec<(String, JsonValue)>);
 
 impl FromJson for Fields {
@@ -172,9 +170,9 @@ impl<T: FromJson> FromJson for Vec<T> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::{string::ToString, vec};
+
     use super::*;
-    use alloc::string::ToString;
-    use alloc::vec;
 
     #[derive(Debug, PartialEq, Default)]
     struct Point {

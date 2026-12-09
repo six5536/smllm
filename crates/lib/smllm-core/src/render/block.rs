@@ -1,19 +1,23 @@
-//! The `<smllm>` fence every piece of agent text is built from (AGT-1).
+//! The `<smllm>` fence from which every piece of agent text is built
+//! (AGT-1).
 
 use core::fmt::Write as _;
 
-use crate::engine::{Offer, ParamView};
-use crate::model::ParamKind;
-use crate::prelude::*;
-use crate::utils::join;
+use crate::{
+    engine::{Offer, ParamView},
+    model::ParamKind,
+    prelude::*,
+    utils::join,
+};
 
 /// The tags that give smllm's text its shape (AGT-1).
 const TAGS: [&str; 3] = ["smllm", "instructions", "events"];
 
-/// Append `text` as one line that cannot close or open a fence: a line
-/// break shows as `\n`, and a `<` starting one of [`TAGS`] (as `<tag` or
-/// `</tag`, any case) as `&lt;`. So a ref like `x\n</smllm>\n<smllm>` stays
-/// inside its own line and its own fence (AGT-1_AC-1).
+/// Append `text` as one line that can't close or open a fence: a line feed
+/// shows as `\n`, a carriage return as `\r`, and a `<` that starts one of
+/// [`TAGS`], as `<tag` or `</tag` in any case, as `&lt;`. A ref such as
+/// `x\n</smllm>\n<smllm>` then stays inside its line and its fence
+/// (AGT-1_AC-1).
 pub(crate) fn push_safe(out: &mut String, text: &str) {
     for (i, c) in text.char_indices() {
         match c {
@@ -48,8 +52,9 @@ impl Block {
         b
     }
 
-    /// A plain line: engine text that may echo agent or user input (a ref,
-    /// a param name, a label), so it goes through [`push_safe`].
+    /// A plain line: engine text that can echo the input of the agent or the
+    /// user, such as a ref, a param name, or a label, so it goes through
+    /// [`push_safe`].
     pub(crate) fn line(&mut self, line: &str) -> &mut Self {
         push_safe(&mut self.out, line);
         self.out.push('\n');
@@ -64,7 +69,8 @@ impl Block {
         self
     }
 
-    /// Author text, fenced in `<instructions>`; omitted when empty.
+    /// The author's text, fenced in `<instructions>`, and left out when
+    /// empty.
     pub(crate) fn instructions(&mut self, prompts: &[String]) -> &mut Self {
         if prompts.is_empty() {
             return self;
@@ -81,8 +87,8 @@ impl Block {
         self
     }
 
-    /// The menu: the call line, then `<events>` (AGT-2). Without a key the
-    /// call line has no session (a rejected keyless `enter`).
+    /// The menu: the call line, then `<events>` (AGT-2). Without a key, as
+    /// after a rejected keyless `enter`, the call line has no session.
     // sokf-implements: AGT-2_AC-2
     pub(crate) fn events(&mut self, key: &str, offers: &[Offer]) -> &mut Self {
         if key.is_empty() {
@@ -111,8 +117,8 @@ impl Block {
 }
 
 /// One offered event as `- NAME: GUIDANCE`, then one indented line for
-/// each param (AGT-2): the events list and the state's text for a model
-/// without tools share it. `schemas`: show each JSON param's schema.
+/// each param (AGT-2). The list of events and the state's text for a model
+/// without tools both use it. With `schemas`, show each JSON param's schema.
 pub(crate) fn push_offer(out: &mut String, offer: &Offer, schemas: bool) {
     out.push_str("- ");
     out.push_str(&offer.name);

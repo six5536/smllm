@@ -1,5 +1,5 @@
 {
-  "description": "smllm: inject the current state on session start, clear the yield on each prompt, and show the events list when the agent tries to stop.",
+  "description": "smllm: inject the current state on session start, clear the yield on each prompt, show the events list when the agent tries to stop, give each sub-agent its own session, and, while a sub-agent's state machine waits for an event, refuse its hand-back once after each event.",
   "hooks": {
     "SessionStart": [
       {
@@ -27,6 +27,37 @@
           {
             "type": "command",
             "command": "smllm harness hook claude stop"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "smllm harness hook claude subagent-start"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "smllm harness hook claude subagent-stop"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "SubagentHandback",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "smllm harness hook claude pre-tool"
           }
         ]
       }

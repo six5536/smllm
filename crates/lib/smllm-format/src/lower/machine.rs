@@ -2,20 +2,23 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smllm_core::BUILTINS;
-use smllm_core::SmallMap;
-use smllm_core::model::{
-    ActionDef, EventDef, Invoke, Machine, On, Position, SharedAction, State, Transition,
+use smllm_core::{
+    BUILTINS, SmallMap,
+    model::{ActionDef, EventDef, Invoke, Machine, On, Position, SharedAction, State, Transition},
 };
 
-use crate::finding::Severity;
-use crate::lower::actions::{Files, check_fences, default_prompt, lower_actions, lower_guard};
-use crate::lower::checker::{Checker, YPath};
-use crate::lower::events::{is_name, lower_events, lower_instance, require_ref};
-use crate::source::{MachineFile, PositionSrc, StateNode, StateType, StringOr, Transitions};
-use crate::ypath;
+use crate::{
+    finding::Severity,
+    lower::{
+        actions::{Files, check_fences, default_prompt, lower_actions, lower_guard},
+        checker::{Checker, YPath},
+        events::{is_name, lower_events, lower_instance, require_ref},
+    },
+    source::{MachineFile, PositionSrc, StateNode, StateType, StringOr, Transitions},
+    ypath,
+};
 
-/// Lower `file`; `None` when there are errors.
+/// Lower `file`, or return `None` when it has errors.
 // sokf-implements: FMT-1_AC-1
 pub(crate) fn lower(c: &mut Checker<'_>, files: &Files<'_>, file: &MachineFile) -> Option<Machine> {
     if file.meta.smllm != 1 {
@@ -162,7 +165,8 @@ pub(crate) fn lower(c: &mut Checker<'_>, files: &Files<'_>, file: &MachineFile) 
             );
         }
 
-        // Per-state prompts reword declared params, never define them (FMT-4).
+        // A state's param descriptions reword declared params, and never
+        // define them (FMT-4).
         // sokf-implements: FMT-4_AC-3
         let mut param_descriptions = smllm_core::SmallMap::new();
         if let Some(pd) = &meta.param_descriptions {
@@ -300,8 +304,8 @@ pub(crate) fn lower(c: &mut Checker<'_>, files: &Files<'_>, file: &MachineFile) 
     }
 }
 
-/// Lower `on.<event>` or `always`: targets exist; the last candidate has no
-/// guard (FMT-2).
+/// Lower `on.<event>` or `always`, and check that each target exists and
+/// that the last candidate has no guard (FMT-2).
 // sokf-implements: FMT-2_AC-2
 fn lower_transitions(
     c: &mut Checker<'_>,
@@ -372,7 +376,8 @@ fn lower_transitions(
     out
 }
 
-/// Reachable states from the initial, entry points and fallback.
+/// The states reachable from the initial state, the entry points, and the
+/// fallback state.
 pub(crate) fn reachable(m: &Machine) -> HashSet<String> {
     let mut seen: HashSet<String> = HashSet::new();
     let mut todo: Vec<String> = vec![m.initial.clone()];
@@ -415,9 +420,10 @@ fn sets_ref(transitions: &[Transition]) -> bool {
 
 // sokf-implements: FMT-1_AC-4
 // sokf-implements: FMT-2_AC-4
-/// A state's `invoke` → [`Invoke`]s, in file order, and an error when the
-/// state offers no event of `source: host`, through which the host fires
-/// the work's result (FMT-2).
+/// Lower a state's `invoke` to [`Invoke`]s, in file order. Report an error
+/// when the state is final, when it handles no event of `source: host`,
+/// through which the host fires the work's result, or when an item's `src`
+/// is empty (FMT-2).
 fn lower_invoke(
     c: &mut Checker<'_>,
     sp: &YPath<'_>,

@@ -1,35 +1,39 @@
-/target
-**/*.rs.bk
-/.vs
-/.idea
-/.vscode/mise-tools
-/.DS_Store
-/.playwright-mcp
-
-# WASM and TypeScript build artifacts
-*.tsbuildinfo
-/packages/*/wasm/
-/packages/*/dist/
-/packages/*/node_modules/
-/node_modules/
-
-# Staged platform binaries (built by `npm run build:<platform>`); the bin/
-# dirs are kept by .gitkeep.
-/packages/smllm-*/bin/smllm
-/packages/smllm-*/bin/smllm.exe
-
-/.cache/
+.DS_Store
+.env
+*.log
+*.swp
+*.swo
 *.local.json
 .mise.local.toml
+/.cache/
+/.claude/worktrees/
+/.config/typescript/package-lock.json
+/.idea
+/.playwright-mcp
+/.vscode/mise-tools
+/.vs
 
-# Coverage artifacts (cargo-llvm-cov)
-/target/llvm-cov
-/target/llvm-cov-target
+# The worklogs of the sessions that run workers, and the worklog store's
+# registration with sokf, written by `mise run setup`.
+# sokf-implements: six5536/project-core:#watch-3_ac-3
+/.worklog/
+/.sokf/roots.d/worklog.toml
+
+node_modules/
+dist/
+packages/*-*/bin/
+*.tsbuildinfo
+
+__pycache__/
+.venv/
+
+/target
 *.profraw
+**/*.rs.bk
 
-# sokf's validation cache
+# smllm's own: the build of the WebAssembly package, the validation cache of
+# sokf, and the failing cases saved by proptest beside the tests. To keep a
+# failing case, write it as a test.
+/packages/*/wasm/
 /.sokf/cache/
-
-# The failing cases that proptest saves in folders beside the tests. A case
-# worth keeping becomes a test of its own.
 proptest-regressions/

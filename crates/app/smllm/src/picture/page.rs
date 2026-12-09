@@ -4,13 +4,15 @@
 
 use smllm_core::model::Machine;
 
-use crate::picture::details;
-use crate::picture::svg::{self, Text, esc};
+use crate::picture::{
+    details,
+    svg::{self, Text, esc},
+};
 
 const TEMPLATE: &str = include_str!("page.html");
 
 /// `template` with each `{{KEY}}` of `values` replaced in one pass, so that
-/// a value that holds a placeholder stays as it is.
+/// a value that contains a placeholder stays as it is.
 fn fill(template: &str, values: &[(&str, &str)]) -> String {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;

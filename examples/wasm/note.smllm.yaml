@@ -1,5 +1,5 @@
 # The wasm example's machine (examples/wasm/README.md): write a note, have a
-# command check it, file it. Commands run in the session's working directory.
+# command check it, file it. Commands run in the instance's working directory.
 id: note
 description: Write a note, check it, file it.
 initial: DRAFT

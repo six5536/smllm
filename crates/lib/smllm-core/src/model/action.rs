@@ -1,22 +1,23 @@
-//! Guards and actions, XState-style `{type, params}` (FMT-3, FMT-3).
+//! Guards and actions, in the XState form `{type, params}` (FMT-3).
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::prelude::*;
-use crate::utils::SmallMap;
+use crate::{prelude::*, utils::SmallMap};
 
-/// A guard/action param value, as written in the machine file.
+/// The value of a param of a guard or an action, as written in the machine
+/// file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(untagged))]
 pub enum Value {
-    /// A string (`run: "cargo test"`, `cwd: ...`).
+    /// A string, such as `run: "cargo test"` or `cwd: ...`.
     Str(String),
-    /// An integer (`timeoutSecs: 300`).
+    /// An integer, such as `timeoutSecs: 300`.
     Int(i64),
     /// A boolean.
     Bool(bool),
-    /// A list of strings (`run: [cargo, test]`: exec, no shell).
+    /// A list of strings, such as `run: [cargo, test]`, which runs the
+    /// program without a shell.
     List(Vec<String>),
 }
 
@@ -47,15 +48,15 @@ impl Value {
     serde(rename_all = "camelCase")
 )]
 pub enum GuardDef {
-    /// `visits`: true when `state` has been entered at least `at_least` times
-    /// (counting the current entry). Evaluated by the core.
+    /// `visits`: true when `state` has been entered at least `at_least`
+    /// times, counting the current entry. The core evaluates it.
     Visits {
         /// The state whose entries are counted.
         state: String,
         /// The threshold.
         at_least: u32,
     },
-    /// A kind the host evaluates (`command`).
+    /// A kind that the host evaluates, such as `command`.
     Host {
         /// The guard `type`.
         kind: String,
@@ -80,7 +81,7 @@ pub enum Prompt {
     DefaultFile(String),
 }
 
-/// An action in `entry`, `exit` or a transition's `actions`.
+/// An action in `entry`, `exit`, or a transition's `actions`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(
     feature = "serde",
@@ -92,7 +93,7 @@ pub enum ActionDef {
     Prompt(Prompt),
     /// Set the instance's ref from the event's ref param (AGT-10).
     SetRef,
-    /// A kind the host runs (`command`).
+    /// A kind that the host runs, such as `command`.
     Host {
         /// The action `type`.
         kind: String,

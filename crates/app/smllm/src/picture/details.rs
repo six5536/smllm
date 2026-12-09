@@ -5,11 +5,15 @@
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
-use smllm_core::SmallMap;
-use smllm_core::model::{ActionDef, EventDef, GuardDef, Machine, Position, Prompt, State};
+use smllm_core::{
+    SmallMap,
+    model::{ActionDef, EventDef, GuardDef, Machine, Position, Prompt, State},
+};
 
-use crate::output;
-use crate::picture::{shared, walk};
+use crate::{
+    output,
+    picture::{shared, walk},
+};
 
 /// A param value as JSON.
 fn value(v: &smllm_core::model::Value) -> Value {

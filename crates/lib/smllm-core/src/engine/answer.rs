@@ -4,17 +4,19 @@
 
 use smllm_json::{JsonValue, ToJson as _};
 
-use crate::engine::offer::{Offer, ParamValue, check_params};
-use crate::host::Matcher;
-use crate::model::ParamKind;
-use crate::prelude::*;
-use crate::render::{ANSWER_FORM, quote};
-use crate::utils::join;
+use crate::{
+    engine::offer::{Offer, ParamValue, check_params},
+    host::Matcher,
+    model::ParamKind,
+    prelude::*,
+    render::{ANSWER_FORM, quote},
+    utils::join,
+};
 
 /// The draft of the answer schema.
 const DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
 
-/// An answer that names an offered event with valid params: ready for
+/// An answer that gives an offered event with valid params, ready for
 /// [`crate::Engine::fire`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
@@ -25,7 +27,7 @@ pub struct Answer {
     pub params: Vec<(String, ParamValue)>,
 }
 
-/// The text of an answer that refuses it: what is wrong, then how to answer.
+/// The text that refuses an answer: what is wrong, then how to answer.
 fn refusal(what: &str) -> String {
     format!("{what} Answer again with {ANSWER_FORM}.")
 }
@@ -80,9 +82,9 @@ fn parse(text: &str) -> Option<(String, Vec<(String, ParamValue)>)> {
     Some((event?, params))
 }
 
-/// Check a model's answer against the events on offer to the model, with
-/// their params' patterns matched by `matcher`: the event and its params,
-/// or one refusal fit to send back to the model.
+/// Check a model's answer against the events offered to the model, and
+/// match their params' patterns with `matcher`. Returns the event and its
+/// params, or one refusal to send back to the model.
 // sokf-implements: ENG-9_AC-1
 // sokf-implements: ENG-9_AC-2
 pub(crate) fn check(text: &str, offers: &[Offer], matcher: &dyn Matcher) -> Result<Answer, String> {
@@ -111,11 +113,13 @@ pub(crate) fn check(text: &str, offers: &[Offer], matcher: &dyn Matcher) -> Resu
     Ok(Answer { event, params })
 }
 
-/// The bundled schemas of the JSON params, each once, under `$defs`: each
-/// key, `EVENT.PARAM` of its first param, and the schema's compact text.
+/// The bundled schemas of the JSON params under `$defs`, each once: its
+/// key, `EVENT.PARAM` of the first param that uses it, and the schema's
+/// compact text.
 type Defs<'o> = Vec<(String, &'o str)>;
 
-/// The key under `$defs` of a param's bundled `schema`.
+/// The key under `$defs` of a param's bundled `schema`, which is added to
+/// `defs` on its first use.
 fn def_key<'o>(defs: &mut Defs<'o>, event: &str, param: &str, schema: &'o str) -> String {
     if let Some((key, _)) = defs.iter().find(|(_, text)| *text == schema) {
         return key.clone();
@@ -125,9 +129,9 @@ fn def_key<'o>(defs: &mut Defs<'o>, event: &str, param: &str, schema: &'o str) -
     key
 }
 
-/// A bundled schema as a resource under `$defs`: it takes the `$id`
-/// `urn:smllm:param:KEY` when it has none, so that its own refs and its
-/// `$schema` stay its own.
+/// Write a bundled schema as a resource under `$defs`. An object schema
+/// without an `$id` gets the `$id` `urn:smllm:param:KEY`, so that its refs
+/// and its `$schema` stay scoped to it. Any other schema is written as it is.
 fn resource(out: &mut String, key: &str, schema: &str) {
     let fields = match smllm_json::parse(schema) {
         Ok(JsonValue::Object(fields)) => fields,
@@ -148,7 +152,7 @@ fn resource(out: &mut String, key: &str, schema: &str) {
     out.push_str(&schema[1..]);
 }
 
-/// `,"KEY":` and the string `value`.
+/// Write `,"KEY":` and the string `value`.
 fn field(out: &mut String, key: &str, value: &str) {
     out.push_str(",\"");
     out.push_str(key);
@@ -171,8 +175,9 @@ fn branch<'o>(out: &mut String, offer: &'o Offer, defs: &mut Defs<'o>) {
             out.push(',');
         }
         smllm_json::write_str(out, &p.name);
-        // Each field after `{` opens with a comma, which the first drops. A
-        // JSON param without a schema takes any JSON value.
+        // Each field after `{` starts with a comma, which the code removes
+        // from the first field. A JSON param without a schema accepts any JSON
+        // value.
         out.push(':');
         let open = out.len() + 1;
         out.push('{');

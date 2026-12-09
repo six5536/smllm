@@ -2,8 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::finding::{Finding, Findings, Severity};
-use crate::locate::locate;
+use crate::{
+    finding::{Finding, Findings, Severity},
+    locate::locate,
+};
 
 /// Findings for one file.
 pub(crate) struct Checker<'a> {

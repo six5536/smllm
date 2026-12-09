@@ -1,12 +1,12 @@
 //! `smllm session show KEY --audit`: a session's audit (CLI-14).
 
-use smllm_core::format_utc;
-use smllm_core::host::Store;
-use smllm_core::record::AuditEntry;
+use smllm_core::{format_utc, host::Store, record::AuditEntry};
 
-use crate::error::{Error, Result};
-use crate::output::{self, EXIT_OK};
-use crate::store::FsStore;
+use crate::{
+    error::{Error, Result},
+    output::{self, EXIT_OK},
+    store::FsStore,
+};
 
 /// Print the audit of session `key`: one line for each entry, or with
 /// `json` the file's lines as they are.

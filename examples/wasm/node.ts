@@ -1,8 +1,8 @@
-// The agent loop in Node, with the Node host: real `command` guards and
-// actions (nodeHost) and file storage (nodeFileStorage). It runs twice on one
-// storage folder: the second run is a new engine that continues where the
-// first stopped. Run it with `node examples/wasm/node.ts` after
-// `npm run build:wasm`; CI runs it (TEST-3_AC-2).
+// The agent loop in Node.js, with the Node.js host: real `command` guards and
+// actions (nodeHost) and file storage (nodeFileStorage). The example runs twice
+// on one storage folder: the second run is a new engine that continues where
+// the first stopped. Run it with `node examples/wasm/node.ts` after
+// `mise run build:wasm`. CI runs it (TEST-3_AC-2).
 
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -16,17 +16,21 @@ import { nodeFileStorage, nodeHost } from "@six5536/smllm-wasm/node";
 import { runAgent, type Step } from "./agent-loop.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
-// The web build needs its wasm once; `smllm-wasm/raw` sits beside it.
+// The web build needs its wasm module once. The module's file is beside the
+// file of `smllm-wasm/raw`, with `_bg.wasm` instead of `.js` at the end of the
+// name.
 initSync({ module: readFileSync(new URL(import.meta.resolve("@six5536/smllm-wasm/raw").replace(/\.js$/, "_bg.wasm"))) });
 const compiled = readFileSync(join(here, "machines.json"), "utf8");
 
 const work = mkdtempSync(join(tmpdir(), "smllm-example-"));
 const files = nodeFileStorage(join(work, "state"));
-// Commands run in the session's working directory: `work`. A command's
-// `cwd` param would be relative to this folder, the compiled config's.
+// Commands run in the instance's working directory, `work`. A relative `cwd`
+// param of a command would be relative to `work` too, and a `cwd` that
+// starts with `${configDir}` would be relative to `configDir`, the folder of
+// `config.toml`.
 const commands = nodeHost({ configDir: here });
-// Time in commands (real processes) and storage (file writes), kept apart
-// from smllm's own.
+// The time spent in commands (real processes) and in storage (file writes),
+// counted apart from smllm's own time.
 const ms = { commands: 0, storage: 0 };
 const timed = <A extends unknown[], R>(into: keyof typeof ms, f: (...a: A) => R) => (...a: A): R => {
   const t = performance.now();
@@ -68,14 +72,14 @@ try {
     { stop: true },
   ];
   const two = runAgent(new Engine(compiled, host, storage), second, "run-2", work);
-  assert.match(two.texts[2]!, /DRAFT \(visit 3\)[^]*Arrived by: enter\n/, "the second run continued the note");
+  assert.match(two.texts[2]!, /DRAFT \(visit 2\)[^]*Arrived by: enter\n/, "the second run continued the note");
   assert.match(two.texts[3]!, /Completed note N-1/);
   assert.equal(two.texts[4], "error: event must be a string");
   assert.equal(readFileSync(join(work, "notes.txt"), "utf8"), "Measured smllm in-process.\n");
 
   console.log(two.texts[3]);
-  // Run 1's first calls also compile the wasm; run 2 (a new engine on the
-  // compiled module) shows the steady cost a long-running host sees.
+  // Run 1's first calls also compile the wasm. Run 2 (a new engine on the
+  // compiled module) shows the steady cost of a long-running host.
   const report = (name: string, run: typeof one, commands: number, stored: number) => {
     const per = (x: number) => `${(x / run.turns).toFixed(3)} ms`;
     const own = run.smllmMs - commands - stored;

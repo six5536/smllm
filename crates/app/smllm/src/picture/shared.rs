@@ -1,11 +1,10 @@
-//! The events that every state of a machine offers, `yield`, `pause`, and
-//! `unmatched`, and the fallback state's `resume` and its `unmatched`, which
-//! returns to idle. The picture lists them once for the machine, in a note
-//! beside it (CLI-8). The engine's
-//! [`builtin_offers`] gives their guidance and params.
+//! The events that every state of a machine offers, `yield`, `pause`,
+//! `unmatched`, and `changeDirectory`, and the fallback state's `resume` and
+//! its `unmatched`, which returns to idle. The picture lists them once for
+//! the machine, in a note beside it (CLI-8). The engine's [`builtin_offers`]
+//! gives their guidance and params.
 
-use smllm_core::model::Machine;
-use smllm_core::{BuiltinsAt, Offer, builtin_offers};
+use smllm_core::{BuiltinsAt, Offer, builtin_offers, model::Machine};
 
 /// A built-in event that the note lists.
 pub(crate) struct Shared {
@@ -28,8 +27,8 @@ pub(crate) struct Fallback {
 
 /// The events that a machine's states share.
 pub(crate) struct Events {
-    /// `yield`, `pause`, and `unmatched`, which every state but a final one
-    /// offers. Empty when every state is final.
+    /// `yield`, `pause`, `unmatched`, and `changeDirectory`, which every state
+    /// but a final one offers. Empty when every state is final.
     pub every: Vec<Shared>,
     /// The fallback state, if the machine has one that isn't final.
     pub fallback: Option<Fallback>,
@@ -75,8 +74,10 @@ pub(crate) fn events(m: &Machine) -> Events {
 
 #[cfg(test)]
 mod tests {
-    use smllm_core::SmallMap;
-    use smllm_core::model::{EventDef, InstanceSpec, State};
+    use smllm_core::{
+        SmallMap,
+        model::{EventDef, InstanceSpec, State},
+    };
 
     use super::*;
 
@@ -116,7 +117,7 @@ mod tests {
         );
         let e = events(&m);
         let names: Vec<&str> = e.every.iter().map(|s| s.offer.name.as_str()).collect();
-        assert_eq!(names, ["yield", "pause", "unmatched"]);
+        assert_eq!(names, ["yield", "pause", "unmatched", "changeDirectory"]);
         assert_eq!(e.every[1].offer.description.as_deref(), Some("Park it."));
         assert!(e.every[1].host_only && !e.every[0].host_only);
         assert_eq!(e.every[0].offer.params[0].name, "note");

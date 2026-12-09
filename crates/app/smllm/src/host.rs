@@ -1,27 +1,48 @@
-//! The CLI host: command guards and actions, prompt files, regex patterns,
-//! the clock and randomness (CLI-11..9, CLI-11).
+//! The CLI host: command guards and actions (CLI-11), prompt files, regex
+//! patterns, JSON checks, the clock, and randomness. The commands run only
+//! in the trusted folders of [`crate::trust`].
 
-use std::io::Read;
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc,
+    },
+    time::Duration,
+};
 
-use smllm_core::host::{Action, Call, Clock, Guard, Ids, InstructionSource, Matcher, Outcome};
-use smllm_core::model::Value;
+use smllm_core::{
+    host::{Action, Call, Clock, Guard, Ids, InstructionSource, Matcher, Outcome},
+    model::Value,
+};
 use wait_timeout::ChildExt as _;
 
-/// `timeoutSecs` default (CLI-11).
+use crate::trust::Trust;
+
+/// The default of `timeoutSecs` (CLI-11).
 pub const DEFAULT_TIMEOUT_SECS: u64 = 60;
-/// Output tail kept for the trace.
+/// The characters of the output's tail that the trace keeps.
 const TAIL_CHARS: usize = 400;
-/// Output bytes buffered while a command runs: enough for [`TAIL_CHARS`]
-/// of any UTF-8 text.
+/// The bytes of output buffered while a command runs, enough for
+/// [`TAIL_CHARS`] characters of any UTF-8 text.
 const KEPT_BYTES: usize = TAIL_CHARS * 4 + 4096;
 
-/// Runs `command` guards and actions.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct Commands;
+/// Runs `command` guards and actions in the folders trusted by `trust`.
+#[derive(Debug, Clone, Copy)]
+pub struct Commands<'a> {
+    trust: &'a Trust,
+}
+
+impl<'a> Commands<'a> {
+    /// A command host that runs a command only in a folder trusted by
+    /// `trust`.
+    pub fn new(trust: &'a Trust) -> Self {
+        Self { trust }
+    }
+}
 
 /// The last `TAIL_CHARS` of `text`, on one line.
 fn tail(text: &str) -> String {
@@ -32,12 +53,13 @@ fn tail(text: &str) -> String {
     if start > 0 { format!("…{s}") } else { s }
 }
 
-/// Run a `command` call: string → system shell, list → exec; env only;
-/// timeout; exit 0 = ok (CLI-11..6, CLI-11).
+/// Run a `command` call (CLI-11). The system shell runs a `run` string, and
+/// a `run` list runs directly as a program and its arguments. The command
+/// gets the call's variables only in its environment, has a timeout, and
+/// passes when it exits with code 0.
 // sokf-implements: CLI-11_AC-1
 // sokf-implements: CLI-11_AC-3
-// sokf-implements: CLI-11_AC-4
-pub fn run_command(call: &Call<'_>) -> Outcome {
+pub fn run_command(call: &Call<'_>, trust: &Trust) -> Outcome {
     let mut cmd = match call.params.get("run") {
         Some(Value::Str(s)) => shell(s),
         // sokf-implements: CLI-11_AC-2
@@ -53,16 +75,23 @@ pub fn run_command(call: &Call<'_>) -> Outcome {
             };
         }
     };
-    let cwd = call
-        .params
-        .get("cwd")
-        .and_then(Value::as_str)
-        .unwrap_or(call.cwd);
-    if !cwd.is_empty() {
-        cmd.current_dir(cwd);
-    }
+    // A relative `cwd` resolves against the instance's working directory.
+    // Each run checks that the command's folder is trusted, because a `cwd`
+    // such as `../other` can lead out of the instance's directory, and the
+    // user can remove a folder's trust at any time.
+    // sokf-implements: CLI-11_AC-6
+    let dir = match call.params.get("cwd").and_then(Value::as_str) {
+        Some(c) => Path::new(call.cwd).join(c),
+        None => PathBuf::from(call.cwd),
+    };
+    // sokf-implements: CLI-11_AC-8
+    match trust.check(&dir) {
+        Ok(d) => cmd.current_dir(d),
+        Err(detail) => return Outcome { ok: false, detail },
+    };
     cmd.envs(call.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    // Its own process group, so a timeout kills what it started too.
+    // A new process group for the command, so that a timeout also kills the
+    // processes that the command started.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     cmd.stdin(Stdio::null())
@@ -83,16 +112,17 @@ pub fn run_command(call: &Call<'_>) -> Outcome {
             };
         }
     };
-    // Drain both pipes on threads so a chatty command cannot fill a pipe and
-    // stall before the timeout. Output is collected as it arrives: a
-    // background process the command left running keeps the pipes open, and
-    // must not hold smllm hostage after the command itself exits (CLI-11).
-    // Only the tail is kept, and once the command is done the readers stop
-    // at their next read, so such a process cannot grow smllm's memory.
+    // Drain both pipes on threads, so that a command with much output can't
+    // fill a pipe and stall before the timeout. The threads collect the
+    // output as it arrives, because a background process that the command
+    // left running keeps the pipes open, and must not keep smllm waiting
+    // after the command itself exits (CLI-11). Only the tail is kept, and
+    // after the command is done the readers stop at their next read, so
+    // such a process can't grow smllm's memory.
     let collected = Arc::new(Mutex::new(Vec::new()));
     let done = Arc::new(AtomicBool::new(false));
-    // Each reader holds a sender until it ends: the channel disconnects once
-    // both have reached end-of-file.
+    // Each reader keeps a sender until it ends, so the channel disconnects
+    // when both readers have reached end-of-file.
     let (reading, all_read) = mpsc::channel::<()>();
     let drain = |r: Option<Box<dyn Read + Send>>| {
         let sink = Arc::clone(&collected);
@@ -154,7 +184,8 @@ pub fn run_command(call: &Call<'_>) -> Outcome {
             detail: String::new(),
         };
     }
-    // Give the readers a moment to reach end-of-file, then take what arrived.
+    // Give the readers a short time to reach end-of-file, then take the
+    // output that arrived.
     let _ = all_read.recv_timeout(Duration::from_millis(200));
     done.store(true, Ordering::Relaxed);
     let text = collected
@@ -184,9 +215,10 @@ fn shell(script: &str) -> Command {
     c
 }
 
-/// The system shell running `script`: `cmd /C`, the script passed as is.
-/// Through `args`, std would quote it for the MSVC runtime (`"` → `\"`),
-/// which `cmd` never undoes, mangling every quote in it.
+/// The system shell running `script`: `cmd /C`, with the script passed as
+/// it is. Through `args`, std would quote the script for the MSVC runtime
+/// (`"` → `\"`), which `cmd` never undoes, so every quote in the script
+/// would change.
 #[cfg(windows)]
 fn shell(script: &str) -> Command {
     use std::os::windows::process::CommandExt as _;
@@ -195,7 +227,7 @@ fn shell(script: &str) -> Command {
     c
 }
 
-/// Kill a timed-out command and, on unix, its whole process group.
+/// Kill a timed-out command and, on Unix, its whole process group.
 // sokf-implements: CLI-11_AC-3
 fn kill_tree(child: &mut std::process::Child) {
     #[cfg(unix)]
@@ -205,17 +237,19 @@ fn kill_tree(child: &mut std::process::Child) {
 }
 
 /// Signal the child's process group with `kill -s KILL -- -<pgid>`, only
-/// while the group is certainly the child's (D3-1). Unreaped, the child's pid
-/// (its group id, `process_group(0)`) cannot have been reused; a pid ≤ 1
-/// would make `-<pid>` mean every process. Without `--`, procps `kill` reads
-/// `-<pid>` as an option and signals `-<first digit>`: `-1`, every process.
+/// while the group is certainly the child's (D3-1). While the child isn't
+/// reaped, the system can't have reused its pid, which is also its group
+/// id (`process_group(0)`). A pid ≤ 1 would make `-<pid>` mean every
+/// process. Without `--`, procps `kill` reads `-<pid>` as an option and
+/// signals `-<first digit>`, such as `-1`, which means every process.
 #[cfg(unix)]
 fn kill_group(child: &mut std::process::Child) {
     let pid = child.id();
     if pid <= 1 || !matches!(child.try_wait(), Ok(None)) {
         return;
     }
-    // A missing `kill` is a spawn error: the caller's `child.kill()` remains.
+    // A missing `kill` is a spawn error, after which the caller's
+    // `child.kill()` still kills the child.
     let _ = Command::new("kill")
         .args(["-s", "KILL", "--", &format!("-{pid}")])
         .stdin(Stdio::null())
@@ -224,27 +258,28 @@ fn kill_group(child: &mut std::process::Child) {
         .status();
 }
 
-impl Guard for Commands {
+impl Guard for Commands<'_> {
     fn supports(&self, kind: &str) -> bool {
         kind == "command"
     }
     fn check(&mut self, call: &Call<'_>) -> Outcome {
-        run_command(call)
+        run_command(call, self.trust)
     }
 }
 
 // sokf-implements: CLI-11_AC-5
-impl Action for Commands {
+impl Action for Commands<'_> {
     fn supports(&self, kind: &str) -> bool {
         kind == "command"
     }
     fn run(&mut self, call: &Call<'_>) -> Outcome {
-        run_command(call)
+        run_command(call, self.trust)
     }
 }
 
-/// Prompt files from disk, read at request time through the loader's own
-/// source (ENG-4, FMT-11).
+/// Prompt files from disk, read at request time through the loader's
+/// source (ENG-4, FMT-11), and the host's regex patterns, JSON checks, and
+/// clock.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Files;
 
@@ -317,9 +352,9 @@ fn fixed_now() -> Option<u64> {
     secs.checked_mul(1000)
 }
 
-/// The validator of a bundled JSON Schema, with `format` an annotation, as
-/// both drafts make it by default, or why smllm can't use the schema. The
-/// check of a value and `smllm validate` share it.
+/// The validator of a bundled JSON Schema, which treats `format` as an
+/// annotation, as both drafts do by default, or the reason why smllm can't
+/// use the schema. The check of a value and `smllm validate` both use it.
 pub(crate) fn json_validator(schema: &str) -> Result<jsonschema::Validator, String> {
     let schema: serde_json::Value =
         serde_json::from_str(schema).map_err(|e| format!("smllm can't use the schema: {e}"))?;
@@ -389,14 +424,23 @@ mod tests {
     }
     use smllm_core::SmallMap;
 
+    /// The temporary folder, in which the calls of the tests run.
+    static TMP: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| std::env::temp_dir().to_string_lossy().into_owned());
+
     fn call<'a>(params: &'a SmallMap<Value>, env: &'a [(String, String)]) -> Call<'a> {
         Call {
             machine: "m",
             kind: "command",
             params,
             env,
-            cwd: "",
+            cwd: &TMP,
         }
+    }
+
+    /// The trust of a session in the temporary folder.
+    fn trust() -> Trust {
+        Trust::new(&TMP, &[], &[], Ok(Vec::new()))
     }
 
     #[cfg(unix)]
@@ -405,18 +449,18 @@ mod tests {
         let env = vec![("SMLLM_REF".to_string(), "GH-1".to_string())];
         let mut p = SmallMap::new();
         p.insert("run", Value::Str("test \"$SMLLM_REF\" = GH-1".into()));
-        assert!(run_command(&call(&p, &env)).ok);
+        assert!(run_command(&call(&p, &env), &trust()).ok);
         p.insert("run", Value::Str("echo boom >&2; exit 3".into()));
-        let o = run_command(&call(&p, &env));
+        let o = run_command(&call(&p, &env), &trust());
         assert_eq!(o.detail, "exited 3: boom");
         p.insert("run", Value::List(vec!["true".into()]));
-        assert!(run_command(&call(&p, &env)).ok);
+        assert!(run_command(&call(&p, &env), &trust()).ok);
         p.insert(
             "run",
             Value::List(vec!["definitely-not-a-command-xyz".into()]),
         );
         assert!(
-            run_command(&call(&p, &env))
+            run_command(&call(&p, &env), &trust())
                 .detail
                 .starts_with("could not start")
         );
@@ -425,38 +469,46 @@ mod tests {
             "run",
             Value::Str("head -c 1000000 /dev/zero | tr '\\0' x; echo END; exit 4".into()),
         );
-        let o = run_command(&call(&p, &env));
+        let o = run_command(&call(&p, &env), &trust());
         assert!(
             o.detail.starts_with("exited 4: …x") && o.detail.ends_with("xEND"),
             "{}",
             &o.detail[..40]
         );
-        // A background process holding the pipes does not stall the result;
-        // a pass waits for no output at all.
+        // A background process that keeps the pipes open doesn't delay the
+        // result, and a pass waits for no output at all.
         p.insert("run", Value::Str("sleep 5 & exit 0".into()));
         let t0 = std::time::Instant::now();
-        assert!(run_command(&call(&p, &env)).ok);
+        assert!(run_command(&call(&p, &env), &trust()).ok);
         assert!(t0.elapsed() < std::time::Duration::from_millis(150));
         p.insert("run", Value::Str("sleep 5 & echo late; exit 2".into()));
         let t0 = std::time::Instant::now();
-        assert_eq!(run_command(&call(&p, &env)).detail, "exited 2: late");
+        assert_eq!(
+            run_command(&call(&p, &env), &trust()).detail,
+            "exited 2: late"
+        );
         assert!(t0.elapsed() < std::time::Duration::from_secs(3));
         p.insert("run", Value::Str("sleep 5".into()));
         p.insert("timeoutSecs", Value::Int(1));
-        assert_eq!(run_command(&call(&p, &env)).detail, "timed out after 1s");
+        assert_eq!(
+            run_command(&call(&p, &env), &trust()).detail,
+            "timed out after 1s"
+        );
         let empty = SmallMap::new();
-        assert!(!run_command(&call(&empty, &env)).ok);
-        let mut c = Commands;
+        assert!(!run_command(&call(&empty, &env), &trust()).ok);
+        let t = trust();
+        let mut c = Commands::new(&t);
         assert!(Guard::supports(&c, "command") && !Action::supports(&c, "x"));
         let mut p = SmallMap::new();
         p.insert("run", Value::Str("pwd".into()));
-        p.insert("cwd", Value::Str("/".into()));
+        p.insert("cwd", Value::Str(".".into()));
         assert!(Action::run(&mut c, &call(&p, &env)).ok);
         assert!(Guard::check(&mut c, &call(&p, &env)).ok);
     }
 
-    // The Windows twin: `cmd /C` gets the script as
-    // written, quotes included (F24); env, failure, timeout.
+    // The Windows version of the test above: `cmd /C` gets the script as
+    // written, quotes included (F24), with the environment, a failure, and a
+    // timeout.
     // sokf-tests: CLI-11_AC-1
     // sokf-tests: CLI-11_AC-3
     #[cfg(windows)]
@@ -468,19 +520,23 @@ mod tests {
             "run",
             Value::Str("if \"%SMLLM_REF%\"==\"GH-1\" (exit 0) else (exit 1)".into()),
         );
-        assert!(run_command(&call(&p, &env)).ok);
+        assert!(run_command(&call(&p, &env), &trust()).ok);
         p.insert("run", Value::Str("echo \"two words\" 1>&2 & exit 3".into()));
         assert_eq!(
-            run_command(&call(&p, &env)).detail,
+            run_command(&call(&p, &env), &trust()).detail,
             "exited 3: \"two words\""
         );
         p.insert("run", Value::Str("ping -n 6 127.0.0.1 >nul".into()));
         p.insert("timeoutSecs", Value::Int(1));
-        assert_eq!(run_command(&call(&p, &env)).detail, "timed out after 1s");
+        assert_eq!(
+            run_command(&call(&p, &env), &trust()).detail,
+            "timed out after 1s"
+        );
     }
 
-    // A timeout kills the command's whole group, and only it: this test
-    // process survives, and so does the sleep started beside it (D3-1).
+    // A timeout kills the command's whole process group, and nothing else:
+    // this test process survives, and so does the sleep started beside it
+    // (D3-1).
     // sokf-tests: CLI-11_AC-3
     #[cfg(target_os = "linux")]
     #[test]
@@ -504,7 +560,10 @@ mod tests {
             )),
         );
         p.insert("timeoutSecs", Value::Int(1));
-        assert_eq!(run_command(&call(&p, &[])).detail, "timed out after 1s");
+        assert_eq!(
+            run_command(&call(&p, &[]), &trust()).detail,
+            "timed out after 1s"
+        );
         let grandchild = std::fs::read_to_string(&pidfile).unwrap();
         let grandchild = grandchild.trim();
         let t0 = std::time::Instant::now();
@@ -516,6 +575,44 @@ mod tests {
         let _ = bystander.kill();
         let _ = bystander.wait();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // A command runs in its `cwd`, resolved against the instance's directory,
+    // or without a `cwd` in that directory, and only in a trusted folder. The
+    // scripted session of `tests/it/trust.rs` checks the same on every
+    // platform.
+    // sokf-tests: CLI-11_AC-6
+    // sokf-tests: CLI-11_AC-8
+    // Unix only: the command is `pwd`, which Windows' `cmd` doesn't have.
+    #[cfg(unix)]
+    #[test]
+    fn a_command_runs_in_the_instances_directory_only_when_trusted() {
+        let d = crate::test_support::temp_dir("trust-cmd");
+        std::fs::create_dir_all(d.join("wt/sub")).unwrap();
+        std::fs::create_dir_all(d.join("other")).unwrap();
+        let wt = smllm_format::system_path_text(&d.join("wt"));
+        let t = Trust::new(&wt, &[], &[], Ok(Vec::new()));
+        let mut p = SmallMap::new();
+        p.insert("run", Value::Str("pwd > here.txt".into()));
+        let mut c = call(&p, &[]);
+        c.cwd = &wt;
+        assert!(run_command(&c, &t).ok);
+        assert!(d.join("wt/here.txt").is_file());
+        p.insert("cwd", Value::Str("sub".into()));
+        let mut c = call(&p, &[]);
+        c.cwd = &wt;
+        assert!(run_command(&c, &t).ok);
+        assert!(d.join("wt/sub/here.txt").is_file());
+        p.insert("cwd", Value::Str("../other".into()));
+        let mut c = call(&p, &[]);
+        c.cwd = &wt;
+        let o = run_command(&c, &t);
+        assert!(
+            !o.ok && o.detail.contains("is not a trusted folder"),
+            "{o:?}"
+        );
+        assert!(!d.join("other/here.txt").exists());
+        std::fs::remove_dir_all(d).ok();
     }
 
     #[test]
@@ -531,7 +628,7 @@ mod tests {
         assert_eq!(Files.read("/definitely/not/here").unwrap(), None);
         // Unreadable as text on every OS (Windows reads "/" without error).
         let bad = std::env::temp_dir().join(format!("smllm-not-utf8-{}", std::process::id()));
-        std::fs::write(&bad, [0xff, 0xfe, 0xfd]).unwrap();
+        std::fs::write(&bad, [0xFF, 0xFE, 0xFD]).unwrap();
         assert!(Files.read(bad.to_str().unwrap()).is_err());
         let _ = std::fs::remove_file(&bad);
         assert!(Files.is_match("^GH-\\d+$", "GH-12").unwrap());

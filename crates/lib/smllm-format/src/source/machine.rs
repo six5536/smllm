@@ -212,7 +212,9 @@ pub struct StateNode {
     #[serde(default)]
     pub meta: Option<StateMeta>,
     /// The actions that run when the state is entered. Without a prompt among
-    /// them, smllm shows the prompt file `enter-<STATE>.md`, if it exists.
+    /// them, smllm shows the prompt file `enter-<STATE>.md`, if it exists. At
+    /// a `resume`, or at an `enter` that continues an instance at its saved
+    /// state, smllm shows only the prompts again.
     #[serde(default)]
     pub entry: Option<Actions>,
     /// The actions that run when the state is left.
@@ -312,7 +314,7 @@ pub struct CommandParams {
     /// The time limit in seconds. The default is 60.
     #[serde(default)]
     pub timeout_secs: Option<u64>,
-    /// The working directory, relative to the machine file. The default is the session's working directory.
+    /// The working directory: an absolute path, or a path relative to the instance's working directory. In the path, `${machineDir}` gives the folder of the machine file. The default is the instance's working directory.
     #[serde(default)]
     pub cwd: Option<String>,
 }
@@ -328,7 +330,9 @@ pub struct CommandParams {
 pub enum GuardSrc {
     /// Passes when the command exits with status 0.
     Command(CommandParams),
-    /// Passes when `state` has been entered at least `atLeast` times.
+    /// Passes when `state` has been entered at least `atLeast` times. smllm
+    /// counts no new entry at a `resume`, or at an `enter` that continues an
+    /// instance at its saved state.
     Visits(VisitsParams),
 }
 

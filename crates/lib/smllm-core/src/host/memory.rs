@@ -1,14 +1,17 @@
-//! An in-memory [`Store`], for tests and `smllm-wasm` (which hands each saved
-//! record to its JS host). Two indexes, derived from the instances and never
-//! saved, answer lookups without scanning or cloning every instance.
+//! An in-memory [`Store`], for tests and for `smllm-wasm`, which passes each
+//! saved record to its JavaScript host. Two indexes, derived from the
+//! instances and never saved, answer lookups without scanning or cloning
+//! every instance.
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use crate::host::{HostError, Store};
-use crate::prelude::*;
-use crate::record::{HistoryEntry, Instance, Session, Status};
-use crate::utils::SmallMap;
+use crate::{
+    host::{HostError, Store},
+    prelude::*,
+    record::{HistoryEntry, Instance, Session, Status},
+    utils::SmallMap,
+};
 
 /// Everything in memory, keyed by strings. Build one from saved state with
 /// [`MemoryStore::from_parts`], which builds the indexes.
@@ -32,10 +35,11 @@ pub struct MemoryStore {
     /// `machine\0ref` → id.
     #[cfg_attr(feature = "serde", serde(skip))]
     by_ref: SmallMap<String>,
-    /// `machine\0status\0updated\0label\0id` → nothing, `updated` as 16
-    /// hex digits: a machine's instances of one status are a contiguous run,
-    /// by `updated`, then label, so a count is its length and the newest are
-    /// its last groups (AGT-9's order without a sort, however many tie).
+    /// `machine\0status\0updated\0label\0id` → nothing, with `updated` as 16
+    /// hex digits. A machine's instances of one status form a contiguous
+    /// run, sorted by `updated`, then by label, so a count is the run's
+    /// length, and the newest instances are its last groups. The index gives
+    /// AGT-9's order without a sort, however many instances tie.
     #[cfg_attr(feature = "serde", serde(skip))]
     by_status: SmallMap<()>,
 }
@@ -73,8 +77,8 @@ fn status_prefix(machine: &str, status: Status) -> String {
 
 fn status_key(i: &Instance) -> String {
     let mut key = status_prefix(&i.machine, i.status);
-    // `updated` as 16 hex digits, written by hand: `{:016x}` brings the
-    // formatter's hex code into the wasm.
+    // Write `updated` as 16 hex digits by hand, because `{:016x}` adds the
+    // formatter's hex code to the wasm.
     for shift in (0..16).rev() {
         key.push(char::from(
             b"0123456789abcdef"[(i.updated >> (shift * 4)) as usize & 15],
@@ -92,13 +96,13 @@ const TIME_LEN: usize = 17;
 
 /// The id at the end of a status key.
 fn id_of(key: &str) -> &str {
-    // A byte search: `rsplit('\0')` brings in the char searcher.
+    // Search the bytes, because `rsplit('\0')` brings in the char searcher.
     let start = key.bytes().rposition(|b| b == 0).map_or(0, |n| n + 1);
     &key[start..]
 }
 
 impl MemoryStore {
-    /// A store holding saved state, with its indexes built.
+    /// A store that contains saved state, with its indexes built.
     pub fn from_parts(
         sessions: SmallMap<Session>,
         bindings: SmallMap<String>,
@@ -239,8 +243,9 @@ impl Store for MemoryStore {
         status: Status,
         limit: usize,
     ) -> Result<Vec<Instance>, HostError> {
-        // Newest group (same `updated`) first; within one, label order is
-        // key order, so each group is read forward from its start.
+        // Read the newest group, with one `updated`, first. Within a group,
+        // label order is key order, so the loop reads each group forward
+        // from its start.
         let prefix = status_prefix(machine, status);
         let run = self.by_status.prefixed(&prefix);
         let mut out = Vec::new();
@@ -259,9 +264,10 @@ impl Store for MemoryStore {
         Ok(out)
     }
 
-    /// The version rule (AGT-10), and one ref per machine (AGT-10): a ref new
-    /// to the instance that another instance of the machine holds, or that is
-    /// another instance's id, is a conflict, as in the file store.
+    /// Apply the version rule (AGT-10), and keep each ref unique within its
+    /// machine (AGT-10): a ref new to the instance is a conflict if another
+    /// instance of the machine has it, or if it is another instance's id, as
+    /// in the file store.
     fn put_instance(&mut self, instance: &Instance) -> Result<(), HostError> {
         let key = join(&instance.machine, &instance.id);
         let stored = self.instances.get(&key).cloned();

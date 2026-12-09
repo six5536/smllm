@@ -1,19 +1,21 @@
 //! A `json` param's schema, read and bundled when the machine loads
-//! (FMT-10): the loader reads the schema and each file that its relative
-//! `$ref`s name through the machine's source, checks each against the
-//! meta-schema of its draft, and bundles every file as a resource with an
-//! `$id` under `$defs`, so that the schema needs no file at run time.
+//! (FMT-10). Through the machine's source, the loader reads the schema and
+//! each file that its relative `$ref`s refer to. It checks each file against
+//! the meta-schema of its draft, and bundles every file as a resource with
+//! an `$id` under `$defs`, so that the schema needs no file at run time.
 
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use crate::bundle::meta::{self, Draft};
-use crate::lower::Files;
-use crate::source::SchemaSrc;
+use crate::{
+    bundle::meta::{self, Draft},
+    lower::Files,
+    source::SchemaSrc,
+};
 
-/// Why a schema can't be bundled: the message, which names the schema or
-/// the ref, and a hint.
+/// Why a schema can't be bundled: the message, which identifies the schema
+/// or the ref, and a hint.
 pub(crate) struct Problem {
     pub message: String,
     pub hint: Option<&'static str>,
@@ -28,15 +30,15 @@ impl Problem {
     }
 }
 
-/// The scheme of an id that the loader assigns to a file without an
-/// absolute `$id` of its own. It holds the file's name, never its path.
+/// The prefix of the id assigned by the loader to a file without an
+/// absolute `$id`. The id contains the file's name, never its path.
 const ASSIGNED: &str = "urn:smllm:schema:";
 
 /// One file of a schema, or the inline schema.
 struct Doc {
-    /// The file, in its normal form; `None` for an inline schema.
+    /// The file's path in its normal form, or `None` for an inline schema.
     path: Option<PathBuf>,
-    /// The schema as a finding names it.
+    /// The schema's name in a finding.
     shown: String,
     value: Value,
     draft: Draft,
@@ -61,20 +63,20 @@ impl Doc {
 
 /// A `$ref` to another file of the schema.
 struct Link {
-    /// The doc that holds the ref.
+    /// The doc that contains the ref.
     doc: usize,
     /// The ref's place in that doc, as a JSON pointer.
     at: String,
-    /// The doc that it names.
+    /// The doc that the ref refers to.
     target: usize,
     /// Its fragment, `None` without a `#`.
     fragment: Option<String>,
 }
 
 /// Read and bundle `src`, whose relative paths start from the machine's
-/// folder. Without a ref to another file, the schema is as written;
-/// otherwise it is a 2020-12 schema whose `$ref` names the first resource
-/// under its `$defs`.
+/// folder. Without a ref to another file, the result is the schema as
+/// written. Otherwise, it is a 2020-12 schema whose `$ref` refers to the
+/// first resource under its `$defs`.
 // sokf-implements: FMT-10_AC-2
 // sokf-implements: FMT-10_AC-3
 // sokf-implements: FMT-10_AC-4
@@ -212,7 +214,7 @@ fn wrap(mut docs: Vec<Doc>, links: &[Link]) -> Value {
                     }
                 }
             }
-            // A boolean schema can't hold an `$id`.
+            // A boolean schema can't have an `$id`.
             other => {
                 res.insert("allOf".to_string(), Value::Array(vec![other]));
             }
@@ -274,7 +276,7 @@ fn draft(value: &Value, default: Draft, shown: &str) -> Result<Draft, Problem> {
     }
 }
 
-/// `doc` against the meta-schema of its draft.
+/// Check `doc` against the meta-schema of its draft.
 fn check(doc: &Doc) -> Result<(), Problem> {
     meta::check(doc.draft, &doc.value).map_err(|e| {
         Problem::new(format!(
@@ -321,7 +323,8 @@ fn refs(v: &Value, at: &str, out: &mut Vec<(String, String)>) {
 }
 
 /// Whether `uri` starts with a scheme, such as `https:` or `urn:`. A path
-/// such as `C:\x.json` has a one-letter scheme, so a scheme needs two.
+/// such as `C:\x.json` looks like it has a one-letter scheme, so a scheme
+/// needs at least two characters.
 fn has_scheme(uri: &str) -> bool {
     let Some((scheme, _)) = uri.split_once(':') else {
         return false;
@@ -333,7 +336,7 @@ fn has_scheme(uri: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
 }
 
-/// `path` without `.` parts, and with each `..` part taking away the part
+/// `path` without `.` parts, and with each `..` part removing the part
 /// before it, so that two refs to one file find one doc.
 fn normal(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();

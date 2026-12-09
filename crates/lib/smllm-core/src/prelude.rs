@@ -1,11 +1,14 @@
-//! The `alloc` names the crate uses everywhere. `no_std` has no std prelude, so
-//! every module imports this instead (the Rust coding standard of the knowledge store).
+//! The `alloc` names used everywhere in the crate. `no_std` has no std
+//! prelude, so every module imports this one instead (the project rules of
+//! the knowledge store).
 
 #![allow(unused_imports)] // a prelude: not every module needs every name
 
-pub use alloc::borrow::ToOwned;
-pub use alloc::boxed::Box;
-pub use alloc::format;
-pub use alloc::string::{String, ToString};
-pub use alloc::vec;
-pub use alloc::vec::Vec;
+pub use alloc::{
+    borrow::ToOwned,
+    boxed::Box,
+    format,
+    string::{String, ToString},
+    vec,
+    vec::Vec,
+};

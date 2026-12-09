@@ -13,11 +13,13 @@ pub(crate) struct Edge<'m> {
     pub event: &'m str,
     /// The transition.
     pub transition: &'m Transition,
-    /// The index of the target state, `None` when the transition stays.
+    /// The index of the target state, `None` when the transition stays in
+    /// its state or its target isn't a state of the machine.
     pub to: Option<usize>,
 }
 
-/// Every (event, transition) of a state, `always` as event `always`.
+/// Every (event, transition) pair of a state, with each `always`
+/// transition under the event `always`.
 pub(crate) fn state_edges(s: &State) -> Vec<(&str, &Transition)> {
     let mut out: Vec<(&str, &Transition)> = Vec::new();
     for o in &s.on {
@@ -74,8 +76,7 @@ pub(crate) fn guard_label(g: &GuardDef) -> String {
 
 #[cfg(test)]
 mod tests {
-    use smllm_core::SmallMap;
-    use smllm_core::model::InstanceSpec;
+    use smllm_core::{SmallMap, model::InstanceSpec};
 
     use super::*;
 

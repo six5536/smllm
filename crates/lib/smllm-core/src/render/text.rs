@@ -2,8 +2,9 @@
 
 use crate::prelude::*;
 
-/// The rules every agent needs (AGT-4); the MCP tool description and the
-/// `AGENTS.md` block carry them (AGT-4).
+/// The rules every agent needs (AGT-4). The description of the smllm tool
+/// begins with them. The instructions block of `AGENTS.md` gives only a
+/// short orientation.
 // sokf-implements: AGT-4_AC-1
 pub const AGENT_RULES: &str = "\
 smllm runs state machines that guide your work. Everything smllm says is \
@@ -15,7 +16,9 @@ next state's instructions.
 - Pass the session key shown in every smllm header on every call.
 - To stop and ask the user something, fire `yield` first, then end your turn.
 - To see where you are and what you can fire, call smllm with no event.
-- Only the main agent calls smllm. Never pass the session key to subagents.";
+- Use only the session key that smllm gave you, and never pass it to another agent. \
+A sub-agent uses the key from its own start block, not a key from its parent's \
+conversation.";
 
 /// `session K · machine › STATE (visit n) · kind label` (AGT-1).
 // sokf-implements: AGT-1_AC-2

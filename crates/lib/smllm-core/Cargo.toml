@@ -8,7 +8,6 @@ rust-version.workspace = true
 readme = "README.md"
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 keywords.workspace = true
 categories = ["no-std", "wasm", "development-tools"]
 
@@ -20,12 +19,12 @@ rustdoc-args = ["--cfg", "docsrs"]
 default = ["std"]
 # Implements `std::error::Error` for the error types. Nothing else needs std.
 std = []
-# Serde derives on the model, instance, session and history types: the compiled
-# machine JSON (`smllm compile`) and the stores' file formats.
+# Adds the serde derives to the model, instance, session, and history types, for
+# the compiled machine JSON (`smllm compile`) and the stores' file formats.
 serde = ["dep:serde"]
-# smllm-json impls writing and reading the serde feature's JSON, byte for
-# byte: `smllm-wasm` uses them, for a smaller wasm. The engine itself always
-# uses smllm-json, to read a JSON param's value.
+# Implements smllm-json's traits to write and read the serde feature's JSON, byte
+# for byte. `smllm-wasm` uses them, because they make a smaller wasm. The engine
+# always uses smllm-json, to read a JSON param's value.
 json = []
 
 [dependencies]
@@ -36,3 +35,6 @@ smllm-json.workspace = true
 insta.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
+
+[lints]
+workspace = true

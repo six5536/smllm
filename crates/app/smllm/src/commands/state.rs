@@ -1,20 +1,22 @@
-//! `fire`, `session list|show`, `instance list|show` (CLI-5..6).
+//! `fire`, `session list|show`, and `instance list|show` (CLI-5..7).
 
 use std::path::Path;
 
 use serde_json::json;
-use smllm_core::host::Store;
-use smllm_core::{ParamValue, format_utc};
+use smllm_core::{ParamValue, format_utc, host::Store};
 
-use crate::cli::{FireArgs, JsonArgs, KeyArgs, SessionShowArgs};
-use crate::error::{Error, Result};
-use crate::output::{self, EXIT_ERRORS, EXIT_OK};
-use crate::paths;
-use crate::runtime::Runtime;
-use crate::store::FsStore;
+use crate::{
+    cli::{FireArgs, JsonArgs, KeyArgs, SessionShowArgs},
+    error::{Error, Result},
+    output::{self, EXIT_ERRORS, EXIT_OK},
+    paths,
+    runtime::Runtime,
+    store::FsStore,
+};
 
-/// `KEY=VALUE` params, each value as text with no JSON type: the engine
-/// reads a JSON param's text as JSON, the one path that does (CLI-5).
+/// The `KEY=VALUE` params, each value as text with no JSON type. The engine
+/// reads the text of a JSON param as JSON, and nothing else parses it
+/// (CLI-5).
 // sokf-implements: CLI-5_AC-2
 fn params(raw: &[String]) -> Result<Vec<(String, ParamValue)>> {
     raw.iter()
@@ -68,8 +70,9 @@ pub fn session_list(args: &JsonArgs) -> Result<u8> {
     Ok(EXIT_OK)
 }
 
-/// `smllm session show KEY`: the tool's no-event view, which records no
-/// audit entry; with `--audit`, the session's audit.
+/// `smllm session show KEY`: the view that the tool gives without an
+/// event, which records no audit entry, or with `--audit` the session's
+/// audit.
 pub fn session_show(args: &SessionShowArgs) -> Result<u8> {
     if args.audit {
         return crate::commands::audit::show(&args.key, args.json);
@@ -95,7 +98,8 @@ pub fn instance_list(args: &JsonArgs, explicit: Option<&Path>) -> Result<u8> {
             .as_deref()
             .map(|h| format!("  held by {h}"))
             .unwrap_or_default();
-        // An instance without a ref is labelled by its ID, shown once.
+        // The label of an instance without a ref is its ID, so the line
+        // shows the ID once.
         let name = if i.label() == i.id {
             i.id.clone()
         } else {
@@ -115,11 +119,13 @@ pub fn instance_list(args: &JsonArgs, explicit: Option<&Path>) -> Result<u8> {
     Ok(EXIT_OK)
 }
 
-/// `smllm instance show ID`: by id or ref, with history.
+/// `smllm instance show ID`: the instance with that id or ref, and its
+/// history.
 pub fn instance_show(args: &KeyArgs, explicit: Option<&Path>) -> Result<u8> {
     let cwd = paths::cwd()?;
     let mut rt = Runtime::lookup(explicit, &cwd)?;
-    // By id, then by ref: one or two files per machine, never a scan.
+    // Look up by id, then by ref: one or two files for each machine, never
+    // a scan.
     let mut found = None;
     for s in &rt.sources {
         found = match rt.store.instance(&s.id, &args.key)? {

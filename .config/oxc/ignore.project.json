@@ -1,0 +1,15 @@
+[
+  "docs/**",
+  "examples/**",
+  "knowledge/**",
+  "schema/**",
+  "crates/*/*/tests/**",
+  "crates/*/*/src/**",
+  "packages/smllm-wasm/src/**",
+  "packages/smllm-wasm/test/*.json",
+  "packages/smllm-wasm/test/*.mjs",
+  "plugin/skills/**",
+  "scripts/*.mjs",
+  ".claude/skills/smllm-statusline/**",
+  ".mcp.json"
+]

@@ -6,8 +6,7 @@
 //! surrogates in strings. Containers nest at most [`MAX_DEPTH`] deep, so a
 //! hostile document is an error, never a stack overflow.
 
-use alloc::string::String;
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 
 use crate::{Error, JsonValue};
 
@@ -51,7 +50,7 @@ impl Parser<'_> {
         }
     }
 
-    /// One value; `depth` containers are already open around it.
+    /// Parse one value, inside `depth` open containers.
     fn value(&mut self, depth: usize) -> Result<JsonValue, Error> {
         match self.peek() {
             Some(b'{') => self.object(depth),
@@ -148,7 +147,7 @@ impl Parser<'_> {
         self.pos += 1; // the opening quote
         let mut out = String::new();
         loop {
-            // Copy the run up to the next quote, backslash or control
+            // Copy the run up to the next quote, backslash, or control
             // character in one go: the input is `&str`, and those are ASCII,
             // so the run ends on a char boundary.
             let start = self.pos;
@@ -190,7 +189,7 @@ impl Parser<'_> {
         }
     }
 
-    /// `\uXXXX`, or a UTF-16 surrogate pair of them; `pos` is on the `u`.
+    /// `\uXXXX`, or a UTF-16 surrogate pair of them. `pos` is on the `u`.
     fn unicode_escape(&mut self) -> Result<char, Error> {
         self.pos += 1;
         let hi = self.hex4()?;
@@ -227,7 +226,7 @@ impl Parser<'_> {
 
     // sokf-implements: JSON-1_AC-2
     /// `-? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE] [+-]? [0-9]+)?`: an integer
-    /// in range becomes `Int` / `UInt`, anything else `Number` (its text).
+    /// in range becomes `Int` or `UInt`, and anything else `Number` (its text).
     fn number(&mut self) -> Result<JsonValue, Error> {
         let start = self.pos;
         let negative = self.peek() == Some(b'-');
@@ -287,9 +286,9 @@ impl Parser<'_> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::{string::ToString, vec};
+
     use super::*;
-    use alloc::string::ToString;
-    use alloc::vec;
 
     fn s(v: &str) -> JsonValue {
         JsonValue::String(v.into())

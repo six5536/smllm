@@ -6,12 +6,14 @@ use std::fmt::Write as _;
 
 use smllm_core::model::Machine;
 
-use crate::picture::layout::{
-    self, EdgeSpec, LABEL_SIZE, LINE, MARGIN, NAME_SIZE, Spec, StateSpec, TAG_SIZE,
+use crate::picture::{
+    font,
+    layout::{self, EdgeSpec, LABEL_SIZE, LINE, MARGIN, NAME_SIZE, Spec, StateSpec, TAG_SIZE},
+    shared, walk,
 };
-use crate::picture::{font, shared, walk};
 
-/// The longest line of a label, in characters; a longer guard ends in `…`.
+/// The longest line of a label, in characters. A longer event or guard is
+/// cut to this length and ends in `…`.
 const LABEL_CHARS: usize = 44;
 /// The font size of a machine's title in the PNG.
 const TITLE_SIZE: f64 = 16.0;
@@ -28,8 +30,9 @@ const START_INK: &str = "#0969da";
 
 // sokf-implements: CLI-8_AC-11
 /// The fill and the border of a state: the first that applies of final
-/// (purple), fallback (amber), and entry point (green), else grey, and blue
-/// for the initial state's border. The tags say the same in words.
+/// (purple), fallback (amber), entry point (green), and initial state
+/// (blue), else grey. The initial state's border is always blue. The tags
+/// say the same in words.
 fn colours(state: &smllm_core::model::State, initial: bool) -> (&'static str, &'static str) {
     let (fill, stroke) = if state.is_final {
         ("#fbefff", "#8250df")
@@ -145,7 +148,7 @@ impl Style {
     }
 }
 
-/// One line of text at `(x, y)`, `y` its baseline.
+/// One line of text at `(x, y)`, where `y` is its baseline.
 fn text(out: &mut String, mode: Text, t: &str, (x, y): (f64, f64), st: Style) {
     let colour = st.colour.unwrap_or(if st.muted { MUTED } else { INK });
     let size = st.size;
@@ -219,8 +222,8 @@ pub(crate) fn draw(m: &Machine, mi: usize, mode: Text) -> Drawing {
         } else {
             (LINE_INK, "plain")
         };
-        // An eventless transition is dashed, so that the line says so without
-        // its colour.
+        // The line of an eventless transition is dashed, so that the line
+        // shows the kind of transition without relying on colour.
         let dash = if w.event == "always" {
             r#" stroke-dasharray="6 4""#
         } else {
@@ -353,8 +356,14 @@ fn note_lines(m: &Machine) -> Vec<(String, Part)> {
         }
     };
     let mut lines = Vec::new();
-    if let [a, b, c] = e.every.as_slice() {
-        let every = format!("{}, {}, and {}", name(a), name(b), name(c));
+    if let [first @ .., last] = e.every.as_slice() {
+        let mut every = String::new();
+        for s in first {
+            every.push_str(&name(s));
+            every.push_str(", ");
+        }
+        every.push_str("and ");
+        every.push_str(&name(last));
         lines.push((
             "Every state but a final one offers".to_string(),
             Part::Heading,
@@ -388,7 +397,7 @@ fn note(out: &mut String, m: &Machine, mi: usize, mode: Text, at: (f64, f64)) ->
         .map(|(l, _)| font::width(l, LABEL_SIZE))
         .fold(0.0, f64::max)
         + 2.0 * PAD;
-    // Each part but the first starts a little apart from the one before.
+    // Each part after the first starts a little below the one before.
     let mut ys = Vec::with_capacity(lines.len());
     let mut y = at.1 + PAD;
     for (i, (_, part)) in lines.iter().enumerate() {
@@ -448,7 +457,7 @@ pub(crate) fn document(d: &Drawing, title: &str, background: bool) -> String {
 }
 
 /// Machine `m` under its ID, with strokes for its text: the picture that
-/// its PNG holds.
+/// its PNG contains.
 pub(crate) fn titled(m: &Machine) -> Drawing {
     let d = draw(m, 0, Text::Strokes);
     let mut body = String::new();
@@ -471,8 +480,10 @@ pub(crate) fn titled(m: &Machine) -> Drawing {
 
 #[cfg(test)]
 mod tests {
-    use smllm_core::SmallMap;
-    use smllm_core::model::{GuardDef, InstanceSpec, On, State, Transition};
+    use smllm_core::{
+        SmallMap,
+        model::{GuardDef, InstanceSpec, On, State, Transition},
+    };
 
     use super::*;
 
@@ -536,7 +547,8 @@ mod tests {
                 assert!(svg.contains(colour), "{colour}");
             }
         }
-        // The initial state that is no entry point is blue all through.
+        // An initial state that isn't an entry point has a blue fill and a
+        // blue border.
         let lone = Machine {
             initial: "D".into(),
             ..machine()
@@ -557,7 +569,7 @@ mod tests {
         for shown in [
             r#"data-key="m0-n0""#,
             ">Every state but a final one offers</text>",
-            ">yield, pause, and unmatched</text>",
+            ">yield, pause, unmatched, and changeDirectory</text>",
             ">After a detour, B offers</text>",
             ">resume</text>",
             ">In B, unmatched returns to idle</text>",
@@ -565,8 +577,8 @@ mod tests {
             assert_eq!(live.matches(shown).count(), 1, "{shown}");
         }
         assert!(titled(&m).body.contains(r##"stroke="#d0d7de""##));
-        // Without a fallback, no resume, and without a state to leave, no
-        // note.
+        // Without a fallback state, the note has no resume, and without a
+        // state that isn't final, there is no note.
         let plain = Machine {
             states: m
                 .states

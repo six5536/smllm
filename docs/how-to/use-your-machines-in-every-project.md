@@ -57,6 +57,8 @@ When you use the same workflow in many projects, such as a review that you do on
    files = ["review.smllm.yaml"]
    ```
 
+   smllm trusts the folder of each machine file, and every folder below it, without `smllm trust`, and the commands of every machine of a session can run there. A machine beside the user config therefore lets commands run anywhere in `~/.config/smllm`. To make smllm trust fewer folders, keep each machine in its own folder, such as `~/.config/smllm/review/review.smllm.yaml`, listed as `review/review.smllm.yaml`.
+
 3. Check the machine from any project:
 
    ```console

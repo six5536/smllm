@@ -17,7 +17,7 @@
 //! # impl Ids for H { fn random(&mut self)->u64{42} }
 //! # let (mut g, mut a, mut i, h) = (H, H, H, H);
 //! let mut store = MemoryStore::default();
-//! let mut host = Host { store: &mut store, guards: &mut g, actions: &mut a, source: &h, matcher: &h, clock: &h, ids: &mut i };
+//! let mut host = Host { store: &mut store, guards: &mut g, actions: &mut a, source: &h, matcher: &h, clock: &h, ids: &mut i, dirs: None };
 //! let engine = Engine::new(Config::default());
 //! let reply = engine.bind(&mut host, &Bind { harness: "none", ..Bind::default() })?;
 //! assert!(reply.text.starts_with("<smllm>\nsession sm-"));
@@ -79,7 +79,7 @@
 //! # let mut ask_model = |_prompt: &str| answers.next().unwrap().to_string();
 //! # let run_checks = |_json: &str| true;
 //! let mut store = MemoryStore::default();
-//! let mut host = Host { store: &mut store, guards: &mut g, actions: &mut a, source: &h, matcher: &h, clock: &h, ids: &mut i };
+//! let mut host = Host { store: &mut store, guards: &mut g, actions: &mut a, source: &h, matcher: &h, clock: &h, ids: &mut i, dirs: None };
 //! let engine = Engine::new(config);
 //! let none = Bind { harness: "none", ..Bind::default() };
 //! let start = [("stateMachine".to_string(), ParamValue::from("build"))];

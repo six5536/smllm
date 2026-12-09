@@ -71,11 +71,13 @@ $ smllm fire --session sm-nqvfvw enter --param stateMachine=fix
 session sm-nqvfvw · fix › TRIAGE · instance i-5z4x7n
 Arrived by: enter (new instance)
 Params: stateMachine = "fix"
+Directory: ~/project
 </smllm>
 $ smllm fire --session sm-nqvfvw reproduced
 <smllm>
 session sm-nqvfvw · fix › FIX · instance i-5z4x7n
 Arrived by: reproduced from TRIAGE
+Directory: ~/project
 </smllm>
 $ smllm fire --session sm-nqvfvw pause
 <smllm>
@@ -93,6 +95,7 @@ Fire one event: smllm({ session: "sm-nqvfvw", event, params })
     stateMachine (required, one of: fix): The state machine to enter.
     ref (optional): The id param that the list of state machines names for the machine: an existing id or ref continues that instance, and a new ref starts one with it. Omit it to start a new instance.
     state (optional): An entry point to enter instead, or any state for an instance whose saved state no longer exists. Omit it to enter a new instance at the initial state, or an existing one at its saved state.
+    cwd (optional): The instance's working directory: absolute, or relative to the session's folder. Omit it to start a new instance in the session's folder, or to keep an existing one's directory.
 </events>
 </smllm>
 ```
@@ -133,6 +136,7 @@ $ smllm fire --session sm-nqvfvw enter --param stateMachine=fix --param ref=i-5z
 session sm-nqvfvw · fix › REPAIR · instance i-5z4x7n
 Arrived by: enter (saved state FIX no longer exists)
 Params: stateMachine = "fix", ref = "i-5z4x7n", state = "REPAIR"
+Directory: ~/project
 </smllm>
 ```
 

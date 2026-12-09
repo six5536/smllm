@@ -1,36 +1,52 @@
-//! Lower `{type, params}` actions and guards (FMT-3, FMT-3, CLI-11..7).
+//! Lower `{type, params}` actions and guards (FMT-3, CLI-11..7).
 
-use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+};
 
-use smllm_core::SmallMap;
-use smllm_core::host::InstructionSource;
-use smllm_core::model::{ActionDef, GuardDef, Prompt, Value};
+use smllm_core::{
+    SmallMap,
+    host::InstructionSource,
+    model::{ActionDef, GuardDef, Prompt, Value},
+};
 
-use crate::load::Mode;
-use crate::lower::checker::{Checker, YPath};
-use crate::source::{ActionSrc, Actions, CommandParams, GuardSrc, Run, StringOr};
+use crate::{
+    load::Mode,
+    lower::checker::{Checker, YPath},
+    source::{ActionSrc, Actions, CommandParams, GuardSrc, Run, StringOr},
+};
+
+/// The variable of a command's `cwd` that gives the machine file's folder
+/// (CLI-11).
+const MACHINE_DIR: &str = "${machineDir}";
+
+/// The token at the start of a compiled command's `cwd` that represents the
+/// folder of the file read by `smllm compile`. A JavaScript host replaces the
+/// token with that folder (FMT-8).
+const CONFIG_DIR: &str = "${configDir}";
 
 /// Fences the agent text must not contain (AGT-1).
 const FENCES: [&str; 3] = ["</smllm>", "</instructions>", "</events>"];
 
-/// Where a machine's other files live, the source that reads them, and
-/// what the load does with them.
+/// Where a machine's other files are, the source that reads them, and what
+/// the load does with them.
 pub(crate) struct Files<'a> {
     pub dir: &'a Path,
     pub mode: Mode,
     /// Reads every file of the machine (FMT-11).
     source: &'a dyn InstructionSource,
-    /// Files [`Mode::Run`] has found already: a file named by many states is
-    /// checked once.
+    /// Files that [`Mode::Run`] has already found, so that a file given by
+    /// several states is checked once.
     found: RefCell<Vec<PathBuf>>,
     /// Every file the load read or checked besides the machine file, found
     /// or not: the result depends on them (a cached load is stale when one
     /// changes, MCP-1).
     probed: RefCell<Vec<PathBuf>>,
-    /// In [`Mode::Inline`], the machine file's folder relative to the
-    /// compiled file, `/`-separated (`""` when they are one folder): a
-    /// command's relative `cwd` is written relative to the compiled file.
+    /// In [`Mode::Inline`], the machine file's folder relative to the file
+    /// read by `smllm compile`, as the config gives it (`""` when they are one
+    /// folder). `compiled_cwd` writes it, `/`-separated, after
+    /// `${configDir}` in a `cwd` that starts with `${machineDir}`.
     prefix: String,
 }
 
@@ -46,30 +62,32 @@ impl<'a> Files<'a> {
         }
     }
 
-    /// For [`Mode::Inline`]: the machine file's folder relative to the
-    /// compiled file, as its config names it.
+    /// Sets the prefix for [`Mode::Inline`]: the machine file's folder
+    /// relative to the file read by `smllm compile`, as its config gives it.
     pub(crate) fn with_prefix(mut self, prefix: &str) -> Self {
         self.prefix = prefix.to_string();
         self
     }
 
-    /// A relative `cwd` as the compiled file sees it: the prefix joined with
-    /// `/` on every OS, `.` segments dropped, so the output is the same bytes
-    /// anywhere. An absolute one stays as written.
+    /// A compiled `cwd`: a leading `${machineDir}` becomes `${configDir}`
+    /// and the segments of the prefix, joined with `/` on every OS and
+    /// without `.` segments, so that the output has the same bytes on any
+    /// computer. The rest of the path, and any other `cwd`, stays as written.
+    // sokf-implements: FMT-8_AC-3
+    // sokf-implements: FMT-8_AC-4
     fn compiled_cwd(&self, cwd: &str) -> String {
-        if Path::new(cwd).is_absolute() || cwd.starts_with('/') || cwd.starts_with('\\') {
+        let Some(rest) = cwd.strip_prefix(MACHINE_DIR) else {
             return cwd.to_string();
-        }
-        let parts: Vec<&str> = self
+        };
+        let prefix: Vec<&str> = self
             .prefix
             .split(['/', '\\'])
-            .chain(cwd.split(['/', '\\']))
             .filter(|s| !s.is_empty() && *s != ".")
             .collect();
-        if parts.is_empty() {
-            ".".to_string()
+        if prefix.is_empty() {
+            format!("{CONFIG_DIR}{rest}")
         } else {
-            parts.join("/")
+            format!("{CONFIG_DIR}/{}{rest}", prefix.join("/"))
         }
     }
 
@@ -83,10 +101,6 @@ impl<'a> Files<'a> {
         if !probed.iter().any(|p| p == path) {
             probed.push(path.to_path_buf());
         }
-    }
-
-    pub(crate) fn resolve(&self, rel: &str) -> String {
-        crate::system_path_text(&self.dir.join(rel))
     }
 
     /// The text of the file at `full` through the machine's source, `None`
@@ -126,7 +140,8 @@ pub(crate) fn check_fences(c: &mut Checker<'_>, path: &YPath<'_>, text: &str) {
     }
 }
 
-/// Lower an action list. `set_ref_ok`: only transition actions of `on`.
+/// Lower an action list. `set_ref_ok` is true only for the actions of a
+/// transition under `on`.
 // sokf-implements: FMT-3_AC-1
 pub(crate) fn lower_actions(
     c: &mut Checker<'_>,
@@ -175,8 +190,8 @@ pub(crate) fn lower_actions(
     out
 }
 
-/// Lower one prompt (`text` or `file`), warning on smllm's fences; also the
-/// config's `[idle] on-enter`.
+/// Lower one prompt (`text` or `file`), and warn about smllm's fences. The
+/// config's `[idle] on-enter` uses it too.
 pub(crate) fn lower_prompt(
     c: &mut Checker<'_>,
     files: &Files<'_>,
@@ -224,8 +239,10 @@ pub(crate) fn lower_prompt(
     }
 }
 
-/// The implied `enter-<STATE>.md` prompt, when the file exists or at request
-/// time (FMT-3 default).
+/// The implied `enter-<STATE>.md` prompt (FMT-3 default). In
+/// [`Mode::Inline`], it is the file's text, or no prompt when the file
+/// doesn't exist. In the other modes, it is a default file that the engine
+/// reads when it shows the prompt.
 pub(crate) fn default_prompt(
     c: &mut Checker<'_>,
     files: &Files<'_>,
@@ -234,7 +251,8 @@ pub(crate) fn default_prompt(
 ) -> Option<ActionDef> {
     let full = files.dir.join(format!("enter-{state}.md"));
     match files.mode {
-        // Read when the prompt is shown; no probe for the fence warning.
+        // The engine reads the file when it shows the prompt, so the load
+        // doesn't probe the file for the fence warning.
         Mode::Run => {}
         Mode::Check => {
             if let Ok(Some(t)) = files.read(&full) {
@@ -297,21 +315,28 @@ fn lower_command(
         }
         params.insert("timeoutSecs", Value::Int(t.min(i64::MAX as u64) as i64));
     }
+    // sokf-implements: CLI-11_AC-7
     if let Some(d) = &cp.cwd {
-        // Compiled output holds no path of the machine that compiled it: the
-        // same bytes anywhere, from any folder, relative to
-        // the compiled file, so a host needs one base folder (D8-22).
+        // Compiled output contains no path of the computer that compiled it,
+        // so that it has the same bytes from any folder on any computer: a
+        // `cwd` that starts with `${machineDir}` compiles to one that starts
+        // with a token for the folder of the file read by `smllm compile`
+        // (FMT-8). Any other load replaces `${machineDir}` with the machine
+        // file's folder. Every load leaves any other relative `cwd` for the
+        // command host to resolve against the instance's working directory
+        // (CLI-11).
         let cwd = if files.mode == Mode::Inline {
             files.compiled_cwd(d)
         } else {
-            files.resolve(d)
+            d.replace(MACHINE_DIR, &crate::system_path_text(files.dir))
         };
         params.insert("cwd", Value::Str(cwd));
     }
     params
 }
 
-/// Lower a guard (FMT-3); `states` for checking `visits`.
+/// Lower a guard (FMT-3). `states` lists the machine's states, to check
+/// `visits`.
 // sokf-implements: FMT-3_AC-2
 pub(crate) fn lower_guard(
     c: &mut Checker<'_>,
